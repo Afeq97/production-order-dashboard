@@ -19,11 +19,13 @@ export const ORDER_FIELDS: readonly OrderField[] = ['productName', 'quantity', '
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** `YYYY-MM-DD` for the user's local calendar day. */
-export function localIsoDate(date: Date = new Date()): string {
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
+/**
+ * Today's date as `YYYY-MM-DD`, in UTC. Due dates are compared as plain dates
+ * in UTC, the same as the server (see README, Assumptions), so the form and the
+ * API agree on what "in the past" means wherever the user is.
+ */
+export function todayUtcIsoDate(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
 }
 
 function isRealDate(value: string): boolean {

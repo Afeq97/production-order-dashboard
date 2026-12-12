@@ -236,7 +236,6 @@ describe('PATCH /api/orders/:id', () => {
 
   it.each([
     ['Pending', 'Completed', []],
-    ['Pending', 'Pending', []],
     ['Completed', 'In Progress', ['In Progress', 'Completed']],
     ['Completed', 'Pending', ['In Progress', 'Completed']],
   ] as const)('rejects %s -> %s with 409', async (from, to, path) => {
@@ -250,6 +249,23 @@ describe('PATCH /api/orders/:id', () => {
       code: 'INVALID_STATUS_TRANSITION',
       details: { from, to },
     });
+  });
+
+  it.each([
+    ['Pending', []],
+    ['In Progress', ['In Progress']],
+    ['Completed', ['In Progress', 'Completed']],
+  ] as const)('returns 200 and changes nothing when %s is set again', async (status, path) => {
+    const order = await createOrder(ctx.app);
+    let current = order;
+    for (const step of path) current = (await patch(order.id, { status: step })).body as Order;
+    ctx.clock.now = new Date('2026-06-20T09:00:00.000Z');
+
+    const res = await patch(order.id, { status });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(current);
+    expect(res.body.updatedAt).not.toBe(ctx.clock.now.toISOString());
   });
 
   it('leaves the order unchanged after a rejected transition', async () => {

@@ -3,7 +3,7 @@ import { computed, nextTick, reactive, ref, useTemplateRef } from 'vue';
 import { ApiError } from '../api/ordersApi';
 import {
   ORDER_FIELDS,
-  localIsoDate,
+  todayUtcIsoDate,
   toNewOrder,
   validateOrderForm,
   type OrderField,
@@ -30,7 +30,7 @@ const inputs: Record<OrderField, Readonly<{ value: HTMLInputElement | null }>> =
   dueDate: useTemplateRef<HTMLInputElement>('dueDateInput'),
 };
 
-const today = computed(() => localIsoDate());
+const today = computed(() => todayUtcIsoDate());
 const clientErrors = computed(() => validateOrderForm(values, today.value));
 
 function errorFor(field: OrderField): string | undefined {

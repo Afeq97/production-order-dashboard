@@ -46,6 +46,10 @@ export class OrderService {
     const order = this.repository.findById(id);
     if (!order) throw new NotFoundError(`Order ${id} not found`);
 
+    // Idempotent: asking for the status it already has is a no-op, not an error,
+    // so retried or duplicate requests succeed. Nothing is written; updatedAt stays.
+    if (order.status === status) return order;
+
     if (!canTransition(order.status, status)) {
       const allowed = ALLOWED_TRANSITIONS[order.status];
       throw new InvalidStatusTransitionError(
