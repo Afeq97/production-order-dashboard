@@ -18,6 +18,7 @@ The domain is kept small on purpose. The effort goes into what makes it easy to 
 - [API reference](#api-reference)
 - [Priority score (mock AI)](#priority-score-mock-ai)
 - [Testing strategy](#testing-strategy)
+- [Deployment](#deployment)
 - [Scalability](#scalability)
 - [Assumptions](#assumptions)
 - [Future improvements](#future-improvements)
@@ -55,6 +56,12 @@ npm run seed                            # optional: load 10 sample orders (repla
 npm run dev                             # API on http://localhost:3000, client on http://localhost:5173
 ```
 
+In Windows PowerShell, copy the settings file with:
+
+```powershell
+Copy-Item server/.env.example server/.env
+```
+
 Open **http://localhost:5173** and log in with the demo user:
 
 | Username | Password        |
@@ -80,6 +87,7 @@ The server reads its settings from `server/.env` and refuses to start if one is 
 
 ```bash
 cp server/.env.example server/.env                   # once, if you haven't already
+                                                     # (PowerShell: Copy-Item server/.env.example server/.env)
 docker compose up --build                            # http://localhost:8080, demo / demo-password
 docker compose exec server node dist/db/seed.cli.js  # optional: sample data
 docker compose down                                  # stop (data is kept; add -v to delete it)
@@ -445,6 +453,17 @@ Not covered yet: browser-level end-to-end tests (see [Future improvements](#futu
 - **Superseded runs are cancelled:** a new push to the same branch or pull request stops the run still in progress.
 
 These are the same commands you run locally, so you can reproduce any CI failure on your own machine.
+
+## Deployment
+
+The whole app runs with one command: `docker compose up --build` (see [Run with Docker](#run-with-docker)). From there, two routes:
+
+- **Docker containers on any cloud service.** The two images (`server/Dockerfile` and `client/Dockerfile`) run unchanged on any service that runs containers, such as AWS, Google Cloud, Azure or Fly.io. Set `JWT_SECRET` (a newly generated one) and the other settings in the platform's secret settings instead of a `.env` file, and use `/health` as the health check.
+- **Free hosting: frontend on Vercel, backend on Render.**
+  - **Render (API):** a web service built from `server/Dockerfile`, with the settings above as environment variables and `/health` as the health check.
+  - **Vercel (client):** build command `npm run build -w client`, output folder `client/dist`. The client calls relative `/api` URLs, so add a Vercel rewrite that forwards `/api/*` to the Render URL (a small `vercel.json`, not in the repository yet). The browser then talks to one origin, so no CORS setup is needed.
+
+**In production, SQLite would be replaced with PostgreSQL.** SQLite is a single file on one machine. Free hosts such as Render's free tier give no persistent disk, so the data would be lost on every restart or redeploy. SQLite also allows only one writer, so the API couldn't run as several instances. A managed PostgreSQL database fixes both; [Scalability](#scalability) lists what that change involves.
 
 ## Scalability
 
