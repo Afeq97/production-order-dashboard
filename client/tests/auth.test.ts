@@ -70,7 +70,7 @@ describe('authentication', () => {
     const wrapper = mountApp();
     await flushPromises();
 
-    expect(wrapper.get('h2').text()).toBe('Log in');
+    expect(wrapper.get('h1').text()).toBe('Log in');
     expect(wrapper.find('table').exists()).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(document.activeElement?.id).toBe('username');
@@ -119,7 +119,7 @@ describe('authentication', () => {
     await flushPromises();
 
     expect(wrapper.find('table').exists()).toBe(false);
-    expect(wrapper.get('h2').text()).toBe('Log in');
+    expect(wrapper.get('h1').text()).toBe('Log in');
     expect(wrapper.text()).toContain('Your session has expired. Please log in again.');
     expect(wrapper.text()).not.toContain('Signed in as');
     expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
@@ -132,10 +132,10 @@ describe('authentication', () => {
     await flushPromises();
     expect(wrapper.find('tbody').text()).toContain('Gearbox G-90');
 
-    await wrapper.get('.app-header button').trigger('click');
+    await wrapper.get('.user__logout').trigger('click');
     await flushPromises();
 
-    expect(wrapper.get('h2').text()).toBe('Log in');
+    expect(wrapper.get('h1').text()).toBe('Log in');
     expect(wrapper.text()).not.toContain('Gearbox G-90');
     expect(wrapper.text()).not.toContain('session has expired');
     expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();

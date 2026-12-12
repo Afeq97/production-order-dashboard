@@ -1,0 +1,146 @@
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { createPinia } from 'pinia';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import App from '../src/App.vue';
+import type { Order, OrderStatus } from '../src/domain/order';
+import { signIn } from './session';
+
+let nextId = 1;
+function makeOrder(status: OrderStatus, dueDate: string): Order {
+  const id = nextId++;
+  return {
+    id,
+    productName: `Part ${id}`,
+    quantity: 10,
+    status,
+    dueDate,
+    createdAt: '2020-01-01T00:00:00.000Z',
+    updatedAt: '2020-01-01T00:00:00.000Z',
+    priorityScore: 50,
+    priorityLabel: 'Medium',
+  };
+}
+
+/** A fake orders API that filters by status, sorts by due date and pages like the real one. */
+function stubOrdersApi(orders: Order[]) {
+  const fetchMock = vi.fn((url: string) => {
+    const params = new URL(url, 'http://test').searchParams;
+    const status = params.get('status');
+    const page = Number(params.get('page') ?? 1);
+    const pageSize = Number(params.get('pageSize') ?? 20);
+    const matching = orders
+      .filter((o) => !status || o.status === status)
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.id - b.id);
+    const body = {
+      data: matching.slice((page - 1) * pageSize, page * pageSize),
+      pagination: {
+        page,
+        pageSize,
+        total: matching.length,
+        totalPages: Math.ceil(matching.length / pageSize),
+      },
+    };
+    return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+enableAutoUnmount(afterEach);
+afterEach(() => sessionStorage.clear());
+function mountApp() {
+  signIn('Ada Lovelace');
+  return mount(App, { global: { plugins: [createPinia()] }, attachTo: document.body });
+}
+
+const cardValues = (wrapper: ReturnType<typeof mountApp>) =>
+  Object.fromEntries(
+    wrapper
+      .findAll('.summary__card')
+      .map((c) => [c.get('.summary__label').text(), c.get('.summary__value').text()]),
+  );
+
+describe('dashboard summary cards', () => {
+  it('counts total, pending, in progress and overdue orders from the API', async () => {
+    stubOrdersApi([
+      makeOrder('Pending', '2020-01-01'), // overdue
+      makeOrder('Pending', '2020-02-01'), // overdue
+      makeOrder('Pending', '2999-01-01'),
+      makeOrder('In Progress', '2020-03-01'), // overdue
+      makeOrder('Completed', '2020-01-01'), // late, but completed: not overdue
+    ]);
+
+    const wrapper = mountApp();
+    await flushPromises();
+
+    expect(cardValues(wrapper)).toEqual({
+      'Total orders': '5',
+      Pending: '3',
+      'In progress': '1',
+      Overdue: '3',
+    });
+    expect(wrapper.text()).toContain('1 completed');
+    expect(wrapper.get('.summary__card--danger').text()).toContain('Overdue');
+  });
+
+  it('keeps counting overdue orders past the first page of 100', async () => {
+    const late = Array.from({ length: 130 }, () => makeOrder('Pending', '2020-01-01'));
+    const fetchMock = stubOrdersApi([...late, makeOrder('Pending', '2999-01-01')]);
+
+    const wrapper = mountApp();
+    await flushPromises();
+
+    expect(cardValues(wrapper)).toMatchObject({ Pending: '131', Overdue: '130' });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/orders?page=2&pageSize=100&status=Pending&sort=dueDate',
+      expect.anything(),
+    );
+  });
+});
+
+describe('app shell', () => {
+  it('shows the user as initials and name, and "New order" jumps to the form', async () => {
+    stubOrdersApi([]);
+    const wrapper = mountApp();
+    await flushPromises();
+
+    expect(wrapper.get('.user__avatar').text()).toBe('AL');
+    expect(wrapper.get('.user__name').text()).toBe('Signed in as Ada Lovelace');
+
+    const newOrder = wrapper.findAll('.topbar button').find((b) => b.text() === 'New order');
+    await newOrder!.trigger('click');
+    expect(document.activeElement?.id).toBe('productName');
+  });
+
+  it('opens and closes the small-screen menu by button and Escape', async () => {
+    stubOrdersApi([]);
+    const wrapper = mountApp();
+    await flushPromises();
+    const button = wrapper.get('.sidebar__menu-button');
+    const nav = wrapper.get('#sidebar-nav');
+
+    expect(button.attributes('aria-expanded')).toBe('false');
+    await button.trigger('click');
+    expect(button.attributes('aria-expanded')).toBe('true');
+    expect(nav.classes()).toContain('is-open');
+
+    await nav.get('a').trigger('keydown', { key: 'Escape' });
+    expect(button.attributes('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(button.element);
+  });
+
+  it('marks Dashboard as the current page and moves focus to a section from the menu', async () => {
+    stubOrdersApi([]);
+    const wrapper = mountApp();
+    await flushPromises();
+
+    const links = wrapper.findAll('#sidebar-nav a');
+    expect(links.map((l) => l.text())).toEqual(['Dashboard', 'Orders', 'New order']);
+    expect(links[0]!.attributes('aria-current')).toBe('page');
+
+    await links[1]!.trigger('click');
+    expect(document.activeElement?.id).toBe('orders-heading');
+    await links[2]!.trigger('click');
+    expect(document.activeElement?.id).toBe('productName');
+  });
+});

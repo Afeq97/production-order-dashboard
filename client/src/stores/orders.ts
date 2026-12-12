@@ -9,9 +9,21 @@ import {
   type OrderStatus,
   type Pagination,
 } from '../domain/order';
+import { todayUtcIsoDate } from '../domain/orderValidation';
 import { useAuthStore } from './auth';
 
 export const PAGE_SIZE = 20;
+/** The API's largest page, used when counting overdue orders. */
+const COUNT_PAGE_SIZE = 100;
+
+/** Headline numbers for the summary cards. */
+export interface OrderSummary {
+  total: number;
+  pending: number;
+  inProgress: number;
+  /** Not completed, and due before today (UTC). Due today is not overdue. */
+  overdue: number;
+}
 
 function messageOf(error: unknown): string {
   return error instanceof ApiError ? error.message : 'Something went wrong. Please try again.';
@@ -40,6 +52,9 @@ export const useOrdersStore = defineStore('orders', () => {
 
   /** Latest success message, read out by the app's polite live region. */
   const notice = ref('');
+
+  const summary = ref<OrderSummary | null>(null);
+  const summaryError = ref(false);
 
   const isEmpty = computed(() => hasLoaded.value && orders.value.length === 0);
 
@@ -94,6 +109,54 @@ export const useOrdersStore = defineStore('orders', () => {
     }
   }
 
+  /**
+   * Total and per-status counts come from each list's `pagination.total`.
+   * Overdue isn't an API filter, so it is counted from the open orders sorted by
+   * due date, which puts overdue ones first: paging stops at the first order
+   * that isn't overdue, so this is usually one request per status.
+   */
+  async function countOpen(status: OrderStatus, token: string | null, today: string) {
+    let overdue = 0;
+    for (let page = 1; ; page++) {
+      const result = await ordersApi.list(
+        { page, pageSize: COUNT_PAGE_SIZE, status, sort: 'dueDate' },
+        token,
+      );
+      const late = result.data.filter((o) => o.dueDate < today).length;
+      overdue += late;
+      if (late < result.data.length || page >= result.pagination.totalPages) {
+        return { total: result.pagination.total, overdue };
+      }
+    }
+  }
+
+  let latestSummaryRequest = 0;
+
+  /** Refreshes the summary cards. A failure leaves the cards blank; the table has its own error. */
+  async function fetchSummary(): Promise<void> {
+    const requestId = ++latestSummaryRequest;
+    const today = todayUtcIsoDate();
+    try {
+      const [all, pending, inProgress] = await withAuth((token) =>
+        Promise.all([
+          ordersApi.list({ page: 1, pageSize: 1 }, token),
+          countOpen('Pending', token, today),
+          countOpen('In Progress', token, today),
+        ]),
+      );
+      if (requestId !== latestSummaryRequest) return;
+      summary.value = {
+        total: all.pagination.total,
+        pending: pending.total,
+        inProgress: inProgress.total,
+        overdue: pending.overdue + inProgress.overdue,
+      };
+      summaryError.value = false;
+    } catch {
+      if (requestId === latestSummaryRequest) summaryError.value = true;
+    }
+  }
+
   /** Changes the status filter and starts again from the first page. */
   function setStatusFilter(status: OrderStatus | null): Promise<void> {
     statusFilter.value = status;
@@ -116,6 +179,7 @@ export const useOrdersStore = defineStore('orders', () => {
     try {
       const order = await withAuth((token) => ordersApi.create(input, token));
       await announce(`Order #${order.id} created.`);
+      void fetchSummary();
       await fetchOrders();
       return order;
     } finally {
@@ -137,6 +201,7 @@ export const useOrdersStore = defineStore('orders', () => {
       const index = orders.value.findIndex((o) => o.id === updated.id);
       if (index !== -1) orders.value[index] = updated;
       await announce(`Order #${updated.id} moved to ${updated.status}.`);
+      void fetchSummary();
       return updated;
     } catch (error) {
       actionError.value = messageOf(error);
@@ -153,6 +218,9 @@ export const useOrdersStore = defineStore('orders', () => {
   /** Forgets everything loaded, e.g. on logout, so the next user starts clean. */
   function reset(): void {
     latestListRequest++; // drop any response still in flight
+    latestSummaryRequest++;
+    summary.value = null;
+    summaryError.value = false;
     orders.value = [];
     pagination.value = { page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 0 };
     statusFilter.value = null;
@@ -186,7 +254,10 @@ export const useOrdersStore = defineStore('orders', () => {
     actionError,
     notice,
     isEmpty,
+    summary,
+    summaryError,
     fetchOrders,
+    fetchSummary,
     setStatusFilter,
     setSort,
     createOrder,

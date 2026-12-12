@@ -16,27 +16,28 @@ const variant = computed(() => props.status.toLowerCase().replace(' ', '-'));
 .status-badge {
   display: inline-block;
   padding: 0.125rem 0.625rem;
-  border: 1px solid currentColor;
+  /* Transparent, but drawn in Windows high-contrast mode, which drops backgrounds. */
+  border: 1px solid transparent;
   border-radius: 999px;
-  font-size: 0.8125rem;
-  font-weight: 600;
+  font-size: 0.75rem;
+  font-weight: 700;
   line-height: 1.5;
   white-space: nowrap;
 }
 
-/* Each pair has at least 7:1 contrast. */
+/* Amber, ocean blue and green. Each pair has at least 6:1 contrast. */
 .status-badge--pending {
-  color: #7c2d12;
-  background: #ffedd5;
+  color: #92400e;
+  background: #fef3c7;
 }
 
 .status-badge--in-progress {
-  color: #1e3a8a;
-  background: #dbeafe;
+  color: var(--color-accent-dark);
+  background: var(--color-accent-light);
 }
 
 .status-badge--completed {
-  color: #14532d;
+  color: #166534;
   background: #dcfce7;
 }
 </style>

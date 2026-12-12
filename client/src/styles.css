@@ -1,17 +1,25 @@
 :root {
-  --color-text: #1a202c;
-  --color-muted: #4a5568;
-  --color-bg: #f4f6f9;
+  /* Ocean-blue theme. Every text pair here has at least 4.5:1 contrast. */
+  --color-text: #0f172a;
+  --color-muted: #475569;
+  --color-bg: #f1f5f9;
   --color-surface: #ffffff;
   --color-surface-alt: #f8fafc;
   --color-border: #e2e8f0;
   --color-border-strong: #94a3b8;
-  --color-primary: #1d4ed8;
-  --color-primary-hover: #1e40af;
-  --color-focus: #2563eb;
+  --color-primary: #0369a1;
+  --color-primary-hover: #075985;
+  --color-accent-light: #e0f2fe;
+  --color-accent-dark: #075985;
+  --color-sidebar: #0c4a6e;
+  --color-sidebar-active: #0e5f8a;
+  --color-sidebar-text: #e0f2fe;
+  --color-focus: #0369a1;
   --color-danger: #b91c1c;
   --color-success: #166534;
-  --radius: 8px;
+  --radius: 12px;
+  --radius-small: 8px;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04);
 }
 
 *,
@@ -33,9 +41,24 @@ body {
   background: var(--color-bg);
 }
 
+h1,
+h2 {
+  line-height: 1.25;
+}
+
 h2 {
   margin: 0 0 1rem;
-  font-size: 1.25rem;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+/* White rounded panel used by every section of the dashboard. */
+.card {
+  padding: 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
 }
 
 .container {
@@ -88,7 +111,7 @@ input:focus-within {
   min-height: 2.5rem;
   padding: 0.5rem 1rem;
   border: 1px solid var(--color-primary);
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   font: inherit;
   font-weight: 600;
   color: #fff;
@@ -106,7 +129,7 @@ input:focus-within {
 }
 
 .button--secondary:hover {
-  background: #eff6ff;
+  background: var(--color-accent-light);
 }
 
 .button--small {

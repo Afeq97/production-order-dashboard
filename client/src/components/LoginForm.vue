@@ -43,8 +43,9 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <section class="login" aria-labelledby="login-heading">
-    <h2 id="login-heading">Log in</h2>
+  <section class="card login" aria-labelledby="login-heading">
+    <h1 id="login-heading">Log in</h1>
+    <p class="login__intro">Sign in to manage production orders.</p>
 
     <p v-if="auth.sessionNotice" id="session-notice" class="notice notice--error" role="status">
       {{ auth.sessionNotice }}
@@ -99,16 +100,19 @@ async function submit(): Promise<void> {
 
 <style scoped>
 .login {
-  max-width: 24rem;
-  margin: 2rem auto 0;
-  padding: 1.25rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
+  width: min(100%, 25rem);
+  padding: 2rem;
 }
 
-.login h2 {
-  margin-top: 0;
+.login h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+.login__intro {
+  margin: 0.25rem 0 1.5rem;
+  color: var(--color-muted);
 }
 
 .field {
@@ -126,7 +130,7 @@ input {
   width: 100%;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--color-border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   font: inherit;
   color: inherit;
   background: var(--color-surface);

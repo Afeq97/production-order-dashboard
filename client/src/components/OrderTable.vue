@@ -100,7 +100,7 @@ function goToPage(target: number): void {
 </script>
 
 <template>
-  <section class="orders" aria-labelledby="orders-heading">
+  <section class="card orders" aria-labelledby="orders-heading">
     <div class="orders__header">
       <h2 id="orders-heading" ref="heading" tabindex="-1">Orders</h2>
       <div class="orders__filter">
@@ -234,12 +234,17 @@ function goToPage(target: number): void {
 </template>
 
 <style scoped>
+.orders {
+  padding: 0;
+  overflow: hidden;
+}
+
 .orders__header {
+  padding: 1rem 1.25rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1.5rem;
-  margin-bottom: 1rem;
 }
 
 .orders__header h2 {
@@ -253,6 +258,7 @@ function goToPage(target: number): void {
 }
 
 .orders__filter label {
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -260,7 +266,7 @@ function goToPage(target: number): void {
   min-height: 2.25rem;
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--color-border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   font: inherit;
   color: inherit;
   background: var(--color-surface);
@@ -268,7 +274,12 @@ function goToPage(target: number): void {
 
 .orders__count {
   margin: 0 0 0 auto;
+  font-size: 0.875rem;
   color: var(--color-muted);
+}
+
+.orders > .notice {
+  margin: 0 1.25rem 1rem;
 }
 
 .state {
@@ -276,19 +287,17 @@ function goToPage(target: number): void {
   flex-direction: column;
   align-items: center;
   gap: 0.75rem;
-  margin: 0;
+  margin: 0 1.25rem 1.25rem;
   padding: 2rem 1rem;
-  border: 1px dashed var(--color-border);
-  border-radius: var(--radius);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-small);
   color: var(--color-muted);
   text-align: center;
 }
 
 .table-wrap {
   overflow-x: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
 }
 
 .orders-table {
@@ -302,17 +311,18 @@ function goToPage(target: number): void {
 
 th,
 td {
-  padding: 0.75rem 1rem;
+  padding: 0.75rem 1.25rem;
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   vertical-align: middle;
 }
 
 th {
-  background: var(--color-surface-alt);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  padding-block: 0.625rem;
+  background: var(--color-surface);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--color-muted);
   white-space: nowrap;
@@ -322,13 +332,17 @@ tbody tr:last-child td {
   border-bottom: none;
 }
 
+tbody tr:hover {
+  background: var(--color-surface-alt);
+}
+
 .numeric {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
 .product {
-  font-weight: 500;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -346,15 +360,41 @@ time {
   align-items: center;
   justify-content: center;
   gap: 1rem;
-  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+  border-top: 1px solid var(--color-border);
 }
 
 /* Small screens: each row becomes a card with its own labels. */
 @media (max-width: 640px) {
-  .table-wrap {
+  /* The rows become the cards, so the section itself loses its card look. */
+  .orders {
     overflow: visible;
     border: none;
     background: none;
+    box-shadow: none;
+  }
+
+  .orders__header,
+  .pager {
+    padding-inline: 0;
+  }
+
+  .orders > .notice,
+  .state {
+    margin-inline: 0;
+  }
+
+  .pager {
+    border-top: none;
+  }
+
+  .table-wrap {
+    overflow: visible;
+    border: none;
+  }
+
+  tbody tr:hover {
+    background: var(--color-surface);
   }
 
   thead {
@@ -378,6 +418,7 @@ time {
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
     background: var(--color-surface);
+    box-shadow: var(--shadow-card);
   }
 
   td,

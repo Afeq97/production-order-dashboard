@@ -19,10 +19,11 @@ defineProps<{ label: PriorityLabel; score: number }>();
   align-items: baseline;
   gap: 0.375rem;
   padding: 0.125rem 0.625rem;
-  border: 1px solid currentColor;
+  /* Transparent, but drawn in Windows high-contrast mode, which drops backgrounds. */
+  border: 1px solid transparent;
   border-radius: 6px;
-  font-size: 0.8125rem;
-  font-weight: 600;
+  font-size: 0.75rem;
+  font-weight: 700;
   line-height: 1.5;
   white-space: nowrap;
 }
@@ -32,7 +33,7 @@ defineProps<{ label: PriorityLabel; score: number }>();
   font-weight: 700;
 }
 
-/* Each pair has at least 6:1 contrast. */
+/* Red, yellow and grey. Each pair has at least 6:1 contrast. */
 .priority-badge--high {
   color: #991b1b;
   background: #fee2e2;
@@ -45,6 +46,6 @@ defineProps<{ label: PriorityLabel; score: number }>();
 
 .priority-badge--low {
   color: #334155;
-  background: #f1f5f9;
+  background: #e2e8f0;
 }
 </style>

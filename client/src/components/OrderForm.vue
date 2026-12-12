@@ -77,6 +77,13 @@ function reset(): void {
   serverErrors.value = {};
 }
 
+/** Used by the "New order" buttons: brings the form into view, ready to type. */
+function focus(): void {
+  inputs.productName.value?.focus();
+}
+
+defineExpose({ focus });
+
 async function submit(): Promise<void> {
   if (store.isCreating) return;
   submitted.value = true;
@@ -112,7 +119,7 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <section class="order-form" aria-labelledby="new-order-heading">
+  <section class="card order-form" aria-labelledby="new-order-heading">
     <h2 id="new-order-heading">New order</h2>
     <p class="order-form__intro">All fields are required.</p>
 
@@ -180,7 +187,9 @@ async function submit(): Promise<void> {
         </p>
       </div>
 
-      <p v-if="formError" class="notice notice--error" role="alert">{{ formError }}</p>
+      <p v-if="formError" class="notice notice--error order-form__error" role="alert">
+        {{ formError }}
+      </p>
 
       <button
         type="submit"
@@ -196,18 +205,16 @@ async function submit(): Promise<void> {
 
 <style scoped>
 .order-form {
-  padding: 1.25rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
+  /* Lets the fields sit in a row when the card is wide, whatever the screen. */
+  container-type: inline-size;
 }
 
 .order-form h2 {
-  margin-top: 0;
+  margin-bottom: 0.25rem;
 }
 
 .order-form__intro {
-  margin: -0.5rem 0 1rem;
+  margin: 0 0 1rem;
   color: var(--color-muted);
   font-size: 0.875rem;
 }
@@ -227,7 +234,7 @@ input {
   width: 100%;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--color-border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   font: inherit;
   color: inherit;
   background: var(--color-surface);
@@ -260,5 +267,32 @@ input[aria-invalid='true'] {
 
 .order-form .button {
   width: 100%;
+}
+
+/* Wide card: name, quantity, due date and the button on one line. */
+@container (min-width: 700px) {
+  form {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0 1rem;
+  }
+
+  .field {
+    margin-bottom: 0;
+  }
+
+  .order-form__error {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin: 1rem 0 0;
+  }
+
+  /* Line the button up with the inputs, below the labels. */
+  .order-form .button {
+    width: auto;
+    min-height: 2.625rem;
+    margin-top: calc(1.5em + 0.375rem);
+  }
 }
 </style>
