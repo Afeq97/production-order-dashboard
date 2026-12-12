@@ -1,4 +1,5 @@
 # Runs the whole app: open http://localhost:8080
+#   cp server/.env.example server/.env   # once: JWT secret and demo login
 #   docker compose up --build
 # Load sample data (replaces all orders):
 #   docker compose exec server node dist/db/seed.cli.js
@@ -8,6 +9,9 @@ services:
     build:
       context: .
       dockerfile: server/Dockerfile
+    # JWT_SECRET, TOKEN_TTL_MINUTES and the demo login. Read at run time, never
+    # copied into the image. The values below win over the file's.
+    env_file: server/.env
     environment:
       PORT: 3000
       DATABASE_PATH: /data/orders.db

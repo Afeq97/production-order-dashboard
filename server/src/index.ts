@@ -1,10 +1,20 @@
 import 'dotenv/config';
 import { createApp } from './app.js';
-import { config } from './config.js';
+import { ensureDemoUser } from './auth/demoUser.js';
+import { loadConfig } from './config.js';
 import { openDatabase } from './db/connection.js';
 
+const config = loadConfig();
 const db = openDatabase(config.databasePath);
-const app = createApp({ db });
+
+if (config.demoUser) {
+  const result = await ensureDemoUser(db, config.demoUser);
+  console.log(`Demo user "${config.demoUser.username}": ${result}`);
+} else {
+  console.log('DEMO_USERNAME/DEMO_PASSWORD not set: no demo user created');
+}
+
+const app = createApp({ db, auth: config.auth });
 
 const server = app.listen(config.port, () => {
   console.log(`Server listening on http://localhost:${config.port}`);

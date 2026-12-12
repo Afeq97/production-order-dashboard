@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 import App from '../src/App.vue';
 import type { Order, OrderPage } from '../src/domain/order';
+import { signIn } from './session';
 
 const order: Order = {
   id: 1,
@@ -35,8 +36,11 @@ const json = (body: unknown, status = 200) =>
 
 // Attached to the document so focus can be checked; unmounted after each test.
 enableAutoUnmount(afterEach);
-const mountApp = () =>
-  mount(App, { global: { plugins: [createPinia()] }, attachTo: document.body });
+afterEach(() => sessionStorage.clear());
+const mountApp = () => {
+  signIn();
+  return mount(App, { global: { plugins: [createPinia()] }, attachTo: document.body });
+};
 
 describe('App', () => {
   it('shows a loading state, then the orders', async () => {

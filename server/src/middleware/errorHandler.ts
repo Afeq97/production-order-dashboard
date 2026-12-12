@@ -32,6 +32,8 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   if (err instanceof AppError) {
     const body: ErrorBody = { error: { code: err.code, message: err.message } };
     if (err.details !== undefined) body.error.details = err.details;
+    // RFC 9110: a 401 names the scheme the client should authenticate with.
+    if (err.status === 401) res.setHeader('WWW-Authenticate', 'Bearer');
     send(res, err.status, body);
     return;
   }

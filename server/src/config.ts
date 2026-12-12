@@ -1,16 +1,54 @@
-const DEFAULT_PORT = 3000;
-const DEFAULT_DATABASE_PATH = './data/orders.db';
+import { z } from 'zod';
 
-function parsePort(value: string | undefined): number {
-  if (value === undefined || value === '') return DEFAULT_PORT;
-  const port = Number(value);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(`Invalid PORT: "${value}"`);
-  }
-  return port;
+/** Treats `VAR=` (set but empty) as not set, so defaults apply. */
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+
+const envSchema = z
+  .object({
+    PORT: optional(z.coerce.number().int().min(1).max(65535)),
+    DATABASE_PATH: optional(z.string()),
+    JWT_SECRET: z
+      .string({ error: 'JWT_SECRET is required (see server/.env.example)' })
+      .min(32, { error: 'JWT_SECRET must be at least 32 characters' }),
+    TOKEN_TTL_MINUTES: optional(
+      z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(24 * 60),
+    ),
+    DEMO_USERNAME: optional(z.string().trim().min(1).max(100)),
+    DEMO_PASSWORD: optional(z.string().min(8).max(72)),
+  })
+  .refine((env) => (env.DEMO_USERNAME === undefined) === (env.DEMO_PASSWORD === undefined), {
+    error: 'Set both DEMO_USERNAME and DEMO_PASSWORD, or neither',
+    path: ['DEMO_PASSWORD'],
+  });
+
+export interface Config {
+  port: number;
+  databasePath: string;
+  auth: { jwtSecret: string; tokenTtlSeconds: number };
+  /** The demo login to create on start, if `.env` sets one. */
+  demoUser?: { username: string; password: string };
 }
 
-export const config = {
-  port: parsePort(process.env.PORT),
-  databasePath: process.env.DATABASE_PATH || DEFAULT_DATABASE_PATH,
-} as const;
+/** Reads and checks the environment. Throws one error listing every problem. */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const result = envSchema.safeParse(env);
+  if (!result.success) {
+    const problems = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`);
+    throw new Error(`Invalid configuration:\n${problems.join('\n')}`);
+  }
+
+  const e = result.data;
+  return {
+    port: e.PORT ?? 3000,
+    databasePath: e.DATABASE_PATH ?? './data/orders.db',
+    auth: { jwtSecret: e.JWT_SECRET, tokenTtlSeconds: (e.TOKEN_TTL_MINUTES ?? 60) * 60 },
+    ...(e.DEMO_USERNAME && e.DEMO_PASSWORD
+      ? { demoUser: { username: e.DEMO_USERNAME, password: e.DEMO_PASSWORD } }
+      : {}),
+  };
+}

@@ -25,6 +25,17 @@ const MIGRATIONS: readonly string[] = [
   -- also serves plain lookups by status.
   CREATE INDEX idx_orders_status_due_date ON orders (status, due_date, id);
   `,
+  `
+  -- UNIQUE also indexes username, which is how logins look users up.
+  CREATE TABLE users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT    NOT NULL UNIQUE COLLATE NOCASE
+                          CHECK (length(username) BETWEEN 1 AND 100),
+    password_hash TEXT    NOT NULL,
+    created_at    TEXT    NOT NULL,
+    updated_at    TEXT    NOT NULL
+  );
+  `,
 ];
 
 export function migrate(db: Database): void {

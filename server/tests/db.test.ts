@@ -34,7 +34,7 @@ describe('database', () => {
     const db = openDatabase(':memory:');
 
     expect(() => migrate(db)).not.toThrow();
-    expect(db.pragma('user_version', { simple: true })).toBe(1);
+    expect(db.pragma('user_version', { simple: true })).toBe(2);
   });
 
   it('seeds 10 orders and replaces existing data when run again', () => {
