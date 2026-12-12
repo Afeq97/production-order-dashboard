@@ -19,7 +19,7 @@ export interface TestContext {
 export function buildTestApp(): TestContext {
   const db = openDatabase(':memory:');
   const clock = { now: NOW };
-  return { app: createApp({ db, now: () => clock.now }), db, clock };
+  return { app: createApp({ db, now: () => clock.now, logRequest: false }), db, clock };
 }
 
 export async function createOrder(app: Express, overrides: Partial<Order> = {}): Promise<Order> {

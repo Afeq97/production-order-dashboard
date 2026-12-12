@@ -1,7 +1,13 @@
 import { defineStore } from 'pinia';
 import { computed, nextTick, ref } from 'vue';
 import { ApiError, ordersApi } from '../api/ordersApi';
-import { NEXT_STEP, type NewOrder, type Order, type Pagination } from '../domain/order';
+import {
+  NEXT_STEP,
+  type NewOrder,
+  type Order,
+  type OrderStatus,
+  type Pagination,
+} from '../domain/order';
 
 export const PAGE_SIZE = 20;
 
@@ -12,6 +18,8 @@ function messageOf(error: unknown): string {
 export const useOrdersStore = defineStore('orders', () => {
   const orders = ref<Order[]>([]);
   const pagination = ref<Pagination>({ page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 0 });
+  /** Show only orders in this status; null means all. */
+  const statusFilter = ref<OrderStatus | null>(null);
 
   /** A list request is in flight. */
   const isLoading = ref(false);
@@ -39,8 +47,20 @@ export const useOrdersStore = defineStore('orders', () => {
     isLoading.value = true;
     loadError.value = null;
     try {
-      const result = await ordersApi.list({ page, pageSize: PAGE_SIZE });
+      const result = await ordersApi.list({
+        page,
+        pageSize: PAGE_SIZE,
+        status: statusFilter.value ?? undefined,
+      });
       if (requestId !== latestListRequest) return;
+
+      // The page no longer exists (orders changed status since): show the last one instead.
+      const { totalPages } = result.pagination;
+      if (result.data.length === 0 && totalPages > 0 && page > totalPages) {
+        await fetchOrders(totalPages);
+        return;
+      }
+
       orders.value = result.data;
       pagination.value = result.pagination;
       hasLoaded.value = true;
@@ -50,6 +70,12 @@ export const useOrdersStore = defineStore('orders', () => {
     } finally {
       if (requestId === latestListRequest) isLoading.value = false;
     }
+  }
+
+  /** Changes the status filter and starts again from the first page. */
+  function setStatusFilter(status: OrderStatus | null): Promise<void> {
+    statusFilter.value = status;
+    return fetchOrders(1);
   }
 
   /**
@@ -104,6 +130,7 @@ export const useOrdersStore = defineStore('orders', () => {
   return {
     orders,
     pagination,
+    statusFilter,
     isLoading,
     hasLoaded,
     loadError,
@@ -113,6 +140,7 @@ export const useOrdersStore = defineStore('orders', () => {
     notice,
     isEmpty,
     fetchOrders,
+    setStatusFilter,
     createOrder,
     advanceStatus,
   };

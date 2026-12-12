@@ -160,6 +160,35 @@ describe('GET /api/orders', () => {
     expect(res.body.pagination).toEqual({ page: 2, pageSize: 2, total: 5, totalPages: 3 });
   });
 
+  it('combines a status filter with pagination', async () => {
+    for (let day = 1; day <= 5; day++) {
+      const order = await createOrder(ctx.app, {
+        productName: `P${day}`,
+        dueDate: `2026-07-0${day}`,
+      });
+      if (day % 2 === 1) {
+        await request(ctx.app).patch(`/api/orders/${order.id}`).send({ status: 'In Progress' });
+      }
+    }
+
+    // The client sends form-encoded spaces: status=In+Progress.
+    const res = await request(ctx.app).get('/api/orders?status=In+Progress&page=2&pageSize=2');
+
+    expect(res.status).toBe(200);
+    expect((res.body.data as Order[]).map((o) => o.productName)).toEqual(['P5']);
+    expect(res.body.pagination).toEqual({ page: 2, pageSize: 2, total: 3, totalPages: 2 });
+  });
+
+  it('returns an empty page past the last one', async () => {
+    await createOrder(ctx.app);
+
+    const res = await request(ctx.app).get('/api/orders').query({ page: 5 });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([]);
+    expect(res.body.pagination).toMatchObject({ page: 5, total: 1, totalPages: 1 });
+  });
+
   it.each([
     ['unknown status', { status: 'Shipped' }, 'status'],
     ['page 0', { page: 0 }, 'page'],

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick } from 'vue';
-import { NEXT_STEP, type Order } from '../domain/order';
+import { NEXT_STEP, ORDER_STATUSES, type Order, type OrderStatus } from '../domain/order';
 import { useOrdersStore } from '../stores/orders';
 import StatusBadge from './StatusBadge.vue';
 
@@ -15,6 +15,17 @@ const formatDate = (isoDate: string) => dateFormat.format(new Date(`${isoDate}T0
 const page = computed(() => store.pagination.page);
 const totalPages = computed(() => Math.max(store.pagination.totalPages, 1));
 const showTable = computed(() => store.orders.length > 0);
+
+const countLabel = computed(() => {
+  const { total } = store.pagination;
+  const noun = total === 1 ? 'order' : 'orders';
+  return store.statusFilter ? `${total} ${store.statusFilter} ${noun}` : `${total} ${noun}`;
+});
+
+function onFilterChange(event: Event): void {
+  const value = (event.target as HTMLSelectElement).value;
+  void store.setStatusFilter(value === '' ? null : (value as OrderStatus));
+}
 
 function actionLabel(order: Order): string {
   const next = NEXT_STEP[order.status];
@@ -45,9 +56,17 @@ function goToPage(target: number): void {
   <section class="orders" aria-labelledby="orders-heading">
     <div class="orders__header">
       <h2 id="orders-heading">Orders</h2>
-      <p v-if="store.hasLoaded" class="orders__count">
-        {{ store.pagination.total }} {{ store.pagination.total === 1 ? 'order' : 'orders' }}
-      </p>
+      <div class="orders__filter">
+        <label for="status-filter">Status</label>
+        <select id="status-filter" :value="store.statusFilter ?? ''" @change="onFilterChange">
+          <option value="">All statuses</option>
+          <option v-for="status in ORDER_STATUSES" :key="status" :value="status">
+            {{ status }}
+          </option>
+        </select>
+      </div>
+      <!-- Polite live region: announces the new total when the filter or page changes. -->
+      <p v-if="store.hasLoaded" class="orders__count" aria-live="polite">{{ countLabel }}</p>
     </div>
 
     <div v-if="store.loadError" class="notice notice--error" role="alert">
@@ -63,16 +82,24 @@ function goToPage(target: number): void {
 
     <p v-if="!store.hasLoaded && store.isLoading" class="state" role="status">Loading orders…</p>
 
-    <p v-else-if="store.isEmpty && !store.loadError" class="state">
-      No production orders yet. Create the first one with the form.
-    </p>
+    <template v-else-if="store.isEmpty && !store.loadError">
+      <div v-if="store.statusFilter" class="state">
+        <p>No {{ store.statusFilter }} orders.</p>
+        <button type="button" class="button button--secondary" @click="store.setStatusFilter(null)">
+          Show all orders
+        </button>
+      </div>
+      <p v-else class="state">No production orders yet. Create the first one with the form.</p>
+    </template>
 
     <template v-if="showTable">
       <div class="table-wrap">
         <!-- Explicit roles keep table semantics when small screens restyle rows as cards. -->
         <table class="orders-table" role="table" :aria-busy="store.isLoading">
           <caption class="visually-hidden">
-            Production orders, sorted by due date. Page
+            Production orders{{
+              store.statusFilter ? ` with status ${store.statusFilter}` : ''
+            }}, sorted by due date. Page
             {{
               page
             }}
@@ -154,17 +181,47 @@ function goToPage(target: number): void {
 <style scoped>
 .orders__header {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.orders__header h2 {
+  margin: 0;
+}
+
+.orders__filter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.orders__filter label {
+  font-weight: 600;
+}
+
+.orders__filter select {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 6px;
+  font: inherit;
+  color: inherit;
+  background: var(--color-surface);
 }
 
 .orders__count {
-  margin: 0;
+  margin: 0 0 0 auto;
   color: var(--color-muted);
 }
 
 .state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
   padding: 2rem 1rem;
   border: 1px dashed var(--color-border);
   border-radius: var(--radius);

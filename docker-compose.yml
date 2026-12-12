@@ -1,0 +1,30 @@
+# Runs the whole app: open http://localhost:8080
+#   docker compose up --build
+# Load sample data (replaces all orders):
+#   docker compose exec server node dist/db/seed.cli.js
+
+services:
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      PORT: 3000
+      DATABASE_PATH: /data/orders.db
+    volumes:
+      - orders-data:/data
+    restart: unless-stopped
+
+  client:
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+    ports:
+      - '8080:80'
+    depends_on:
+      server:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  orders-data:
