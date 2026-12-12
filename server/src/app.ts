@@ -1,4 +1,5 @@
 import express, { type Express } from 'express';
+import helmet from 'helmet';
 import type { Db } from './db/connection.js';
 import { toIsoDate } from './lib/dates.js';
 import { errorHandler } from './middleware/errorHandler.js';
@@ -24,9 +25,11 @@ export function createApp({
 }: AppDependencies): Express {
   const app = express();
 
-  app.disable('x-powered-by');
   // First, so every request is logged, including ones later middleware rejects.
   if (logRequest) app.use(requestLogger(logRequest));
+  // Security headers on every response, errors included (nosniff, frame and
+  // referrer policies, CSP, no X-Powered-By). Express 5 sets none of these itself.
+  app.use(helmet());
   app.use(express.json({ limit: '10kb' }));
 
   app.get('/health', (_req, res) => {

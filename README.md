@@ -33,7 +33,7 @@ The domain is kept small on purpose. The effort goes into what makes it easy to 
   - `aria-live` announcements and a visible focus outline;
   - everything works from the keyboard, and every button has a descriptive accessible name.
 - **Responsive:** below 640px each table row becomes a labelled card.
-- **Operations:** request logging, health check, clean shutdown, and Docker images for the API (Node) and the client (nginx).
+- **Operations:** request logging, health check, clean shutdown, security headers (helmet in the API, the same basics in nginx), Docker images for the API (Node) and the client (nginx), and CI on every push and pull request.
 
 ## Getting started
 
@@ -72,7 +72,7 @@ docker compose down                                  # stop (data is kept; add -
 Compose runs two containers:
 
 - **`server`:** the compiled API. It runs as a non-root user, stores its data in SQLite on the `orders-data` volume, and has a health check.
-- **`client`:** the built Vue app, served by nginx. nginx also forwards `/api` to `server`, as the Vite proxy does in development. The client starts only once the server reports healthy.
+- **`client`:** the built Vue app, served by nginx. nginx also forwards `/api` to `server`, as the Vite proxy does in development, and adds security headers to every response. The client starts only once the server reports healthy.
 
 ### Scripts (from the repository root)
 
@@ -98,6 +98,7 @@ Coverage report for the API: `npm run test:coverage -w server`.
 | **Express 5**                            | Small, widely known, no magic. Version 5 passes thrown errors to the error handler automatically, so routes need no `try/catch`. Express is kept at the edge: the business rules and SQL don't depend on it.                                                                                                                          |
 | **SQLite + better-sqlite3**              | Nothing to install or operate: the database is one file, which suits a take-home and a single-node deployment. better-sqlite3 is fast and synchronous, and its prepared statements make parameterised SQL the default. All SQL lives in one repository class, so moving to PostgreSQL is contained (see [Scalability](#scalability)). |
 | **zod**                                  | One schema gives runtime validation and the TypeScript type at once. Per-field problems map directly to the API's `details` array, which the client shows under each field.                                                                                                                                                           |
+| **helmet**                               | One line that sets the standard security headers on every API response, errors included: `nosniff`, frame and referrer policies, a content security policy, HSTS, and no `X-Powered-By`. Well maintained and better than choosing headers by hand.                                                                                    |
 | **Vitest** (+ Supertest, Vue Test Utils) | One fast test runner for both workspaces, sharing Vite's TypeScript setup. Supertest calls the Express app in memory without opening a port, and Vue Test Utils mounts real components with a real Pinia store.                                                                                                                       |
 | **ESLint + Prettier**                    | Prettier owns formatting, and ESLint (typescript-eslint, eslint-plugin-vue) owns correctness, so the two never conflict.                                                                                                                                                                                                              |
 
@@ -113,7 +114,7 @@ flowchart LR
   A -- "/api (Vite proxy in dev,<br/>nginx in Docker)" --> L
 
   subgraph Server["API — Express"]
-    L["Request logger"] --> R["Routes<br/>validate with zod"]
+    L["Request logger<br/>+ helmet headers"] --> R["Routes<br/>validate with zod"]
     R --> SV["Service<br/>status workflow"]
     SV --> RP["Repository<br/>parameterised SQL"]
     R -. "thrown errors" .-> E["Error handler<br/>{ error: { code, message, details } }"]
@@ -135,6 +136,7 @@ Other points worth knowing:
 
 - **`createApp({ db, now, logRequest })`** builds the app without starting a server. The database, clock and logger are passed in, so tests use an in-memory database and a fixed clock. `index.ts` is the only file that opens the real database and starts listening.
 - **Errors** are typed classes (`ValidationError`, `NotFoundError`, `InvalidStatusTransitionError`), each carrying its HTTP status. One error handler turns them into `{ error: { code, message, details? } }`. Unexpected errors are logged in full on the server, while the client gets a plain 500 with no internal details.
+- **Security headers.** helmet adds them to every API response. In Docker, nginx also sends `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: no-referrer` (helmet's values) for the page and assets. These are repeated in each `location` block, because nginx drops inherited `add_header` lines once a block adds its own. On the proxied `/api/` and `/health` paths, nginx hides the API's copies first, so each header reaches the browser exactly once: browsers ignore a duplicated `X-Frame-Options`.
 - **Migrations** are an ordered list. SQLite's `user_version` setting records how many have been applied, so each runs exactly once when the server starts.
 - **Status changes are safe under concurrent requests.** The update runs `… WHERE id = ? AND status = <the status we read>`. If two requests race, only one succeeds; the other gets a 409 instead of silently overwriting the first.
 - **The client** mirrors the server in three layers: `ordersApi.ts` makes the HTTP calls and turns error responses into a typed `ApiError`; the store holds state and ignores outdated responses; components render. The client's form rules (`domain/orderValidation.ts`) copy the server's zod rules for instant feedback, but the server's answer always wins.
@@ -310,6 +312,16 @@ Approach:
 
 Not covered yet: browser-level end-to-end tests (see [Future improvements](#future-improvements)).
 
+### Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request. Each run does a clean `npm ci`, then `npm run lint`, `npm run typecheck` and `npm test`:
+
+- **Node 22 and 24:** 22 is the oldest version `package.json` supports, and 24 is the current LTS.
+- **A read-only token:** CI only reads the code, so it can't push or change anything.
+- **Superseded runs are cancelled:** a new push to the same branch or pull request stops the run still in progress.
+
+These are the same commands you run locally, so you can reproduce any CI failure on your own machine.
+
 ## Scalability
 
 The app is sized for one site today. These are the decisions that let it grow, and the next steps in order.
@@ -355,7 +367,7 @@ The app is sized for one site today. These are the decisions that let it grow, a
 - **Audit log.** An append-only `order_events` table (order, from, to, who, when) written in the same transaction as each change. It gives a full history of each order, cycle-time reporting ("how long do orders sit in In Progress?"), and is the natural source for the outbox events above.
 - **Real-time updates.** Push changes to open dashboards with Server-Sent Events (or WebSockets), so a status changed on the shop floor appears for every manager without a refresh. Behind several instances this would go through Redis pub/sub or the message broker.
 - **Shared contract.** Generate an OpenAPI spec and the client's types from the zod schemas, instead of copying the rules by hand.
-- **Browser end-to-end tests and CI.** A few Playwright tests (create → start → complete, on desktop and mobile widths), plus automated accessibility checks with axe, run with lint, typecheck and unit tests in CI on every pull request.
+- **Browser end-to-end tests.** A few Playwright tests (create → start → complete, on desktop and mobile widths) plus automated accessibility checks with axe, added as a step in the existing CI workflow.
 - **Workflow and UX:** a "Send back" button (In Progress → Pending), editing and cancelling orders, search, sortable columns, an overdue marker, and filters and page kept in the URL.
 
 ## For non-technical stakeholders
