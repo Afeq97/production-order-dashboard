@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Order } from '../src/orders/order.types.js';
 import { buildTestApp, createOrder, NOW, TODAY, type TestContext } from './helpers.js';
 
@@ -41,6 +41,7 @@ describe('POST /api/orders', () => {
 
   it.each([
     ['missing productName', { quantity: 1, dueDate: '2026-07-01' }, 'productName'],
+    ['empty productName', { productName: '', quantity: 1, dueDate: '2026-07-01' }, 'productName'],
     [
       'blank productName',
       { productName: '   ', quantity: 1, dueDate: '2026-07-01' },
@@ -69,6 +70,16 @@ describe('POST /api/orders', () => {
     expect(res.status).toBe(400);
     expect(errorCode(res)).toBe('VALIDATION_ERROR');
     expect(errorFields(res)).toContain(field);
+  });
+
+  it('does not store an order that fails validation', async () => {
+    await request(ctx.app)
+      .post('/api/orders')
+      .send({ productName: 'P', quantity: -5, dueDate: '2026-07-01' });
+
+    const res = await request(ctx.app).get('/api/orders');
+
+    expect(res.body.data).toEqual([]);
   });
 
   it('reports every invalid field at once', async () => {
@@ -101,6 +112,18 @@ describe('GET /api/orders', () => {
     expect(res.body).toEqual({
       data: [],
       pagination: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+    });
+  });
+
+  it('returns created orders in full', async () => {
+    const created = await createOrder(ctx.app, { productName: 'Drive Shaft', quantity: 150 });
+
+    const res = await request(ctx.app).get('/api/orders');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      data: [created],
+      pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
     });
   });
 
@@ -248,21 +271,15 @@ describe('error handling', () => {
   });
 
   it('returns 500 without leaking internals on unexpected errors', async () => {
-    const errors: unknown[] = [];
-    const original = console.error;
-    console.error = (err: unknown) => errors.push(err);
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
     ctx.db.close();
 
-    try {
-      const res = await request(ctx.app).get('/api/orders');
+    const res = await request(ctx.app).get('/api/orders');
 
-      expect(res.status).toBe(500);
-      expect(res.body).toEqual({
-        error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' },
-      });
-      expect(errors).toHaveLength(1);
-    } finally {
-      console.error = original;
-    }
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({
+      error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' },
+    });
+    expect(logError).toHaveBeenCalledOnce();
   });
 });
