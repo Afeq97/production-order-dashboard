@@ -17,7 +17,9 @@ const store = useOrdersStore();
 const emptyForm = (): OrderFormValues => ({ productName: '', quantity: '', dueDate: '' });
 
 const values = reactive<OrderFormValues>(emptyForm());
-/** Fields the user has left at least once: their errors show from then on. */
+/** Fields the user has typed in. Tabbing past an empty field doesn't count. */
+const edited = reactive(new Set<OrderField>());
+/** Edited fields the user has since left: their errors show from then on. */
 const touched = reactive(new Set<OrderField>());
 const submitted = ref(false);
 /** Problems the server reported for the last submit, cleared as fields change. */
@@ -50,11 +52,16 @@ function describedBy(field: OrderField, hint?: string): string | undefined {
 }
 
 function onInput(field: OrderField): void {
+  edited.add(field);
   if (serverErrors.value[field]) {
     const rest = { ...serverErrors.value };
     delete rest[field];
     serverErrors.value = rest;
   }
+}
+
+function onBlur(field: OrderField): void {
+  if (edited.has(field)) touched.add(field);
 }
 
 function focusFirstInvalid(errors: OrderFormErrors): void {
@@ -64,6 +71,7 @@ function focusFirstInvalid(errors: OrderFormErrors): void {
 
 function reset(): void {
   Object.assign(values, emptyForm());
+  edited.clear();
   touched.clear();
   submitted.value = false;
   serverErrors.value = {};
@@ -122,7 +130,7 @@ async function submit(): Promise<void> {
           :aria-invalid="visibleErrors.productName ? 'true' : undefined"
           :aria-describedby="describedBy('productName')"
           @input="onInput('productName')"
-          @blur="touched.add('productName')"
+          @blur="onBlur('productName')"
         />
         <p v-if="visibleErrors.productName" id="productName-error" class="field__error">
           {{ visibleErrors.productName }}
@@ -144,7 +152,7 @@ async function submit(): Promise<void> {
           :aria-invalid="visibleErrors.quantity ? 'true' : undefined"
           :aria-describedby="describedBy('quantity')"
           @input="onInput('quantity')"
-          @blur="touched.add('quantity')"
+          @blur="onBlur('quantity')"
         />
         <p v-if="visibleErrors.quantity" id="quantity-error" class="field__error">
           {{ visibleErrors.quantity }}
@@ -164,7 +172,7 @@ async function submit(): Promise<void> {
           :aria-invalid="visibleErrors.dueDate ? 'true' : undefined"
           :aria-describedby="describedBy('dueDate', 'dueDate-hint')"
           @input="onInput('dueDate')"
-          @blur="touched.add('dueDate')"
+          @blur="onBlur('dueDate')"
         />
         <p id="dueDate-hint" class="field__hint">Today or later.</p>
         <p v-if="visibleErrors.dueDate" id="dueDate-error" class="field__error">

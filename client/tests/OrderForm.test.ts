@@ -29,6 +29,33 @@ describe('OrderForm', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('shows a field error only after the user has typed in it or submitted', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const wrapper = mount(OrderForm, { global: { plugins: [createPinia()] } });
+
+    // Tabbing past the empty fields flags nothing.
+    for (const id of ['#productName', '#quantity', '#dueDate']) {
+      await wrapper.get(id).trigger('focus');
+      await wrapper.get(id).trigger('blur');
+    }
+    expect(wrapper.findAll('.field__error')).toHaveLength(0);
+    expect(wrapper.find('[aria-invalid="true"]').exists()).toBe(false);
+
+    // Typing an invalid value shows its error once the field is left, and only for that field.
+    await wrapper.get('#quantity').setValue('0');
+    expect(wrapper.find('#quantity-error').exists()).toBe(false);
+    await wrapper.get('#quantity').trigger('blur');
+    expect(wrapper.get('#quantity-error').text()).toContain('Quantity must be at least 1.');
+    expect(wrapper.findAll('.field__error')).toHaveLength(1);
+
+    // Submitting shows every remaining error.
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.find('#productName-error').exists()).toBe(true);
+    expect(wrapper.find('#dueDate-error').exists()).toBe(true);
+    expect(wrapper.findAll('.field__error')).toHaveLength(3);
+  });
+
   it('uses the current UTC date even after the page has been open past midnight', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2030-03-10T23:50:00Z'));
