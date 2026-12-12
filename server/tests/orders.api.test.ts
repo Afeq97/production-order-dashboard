@@ -1,0 +1,268 @@
+import request from 'supertest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Order } from '../src/orders/order.types.js';
+import { buildTestApp, createOrder, NOW, TODAY, type TestContext } from './helpers.js';
+
+let ctx: TestContext;
+
+beforeEach(() => {
+  ctx = buildTestApp();
+});
+
+const errorCode = (res: request.Response) => (res.body as { error: { code: string } }).error.code;
+const errorFields = (res: request.Response) =>
+  (res.body as { error: { details: { field: string }[] } }).error.details.map((d) => d.field);
+
+describe('POST /api/orders', () => {
+  it('creates a Pending order and returns 201', async () => {
+    const res = await request(ctx.app)
+      .post('/api/orders')
+      .send({ productName: '  Gearbox G-90  ', quantity: 40, dueDate: '2026-07-01' });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({
+      id: 1,
+      productName: 'Gearbox G-90',
+      quantity: 40,
+      status: 'Pending',
+      dueDate: '2026-07-01',
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+    });
+  });
+
+  it('accepts a due date of today', async () => {
+    const res = await request(ctx.app)
+      .post('/api/orders')
+      .send({ productName: 'Part', quantity: 1, dueDate: TODAY });
+
+    expect(res.status).toBe(201);
+  });
+
+  it.each([
+    ['missing productName', { quantity: 1, dueDate: '2026-07-01' }, 'productName'],
+    [
+      'blank productName',
+      { productName: '   ', quantity: 1, dueDate: '2026-07-01' },
+      'productName',
+    ],
+    [
+      'productName over 100 chars',
+      { productName: 'x'.repeat(101), quantity: 1, dueDate: '2026-07-01' },
+      'productName',
+    ],
+    ['zero quantity', { productName: 'P', quantity: 0, dueDate: '2026-07-01' }, 'quantity'],
+    ['negative quantity', { productName: 'P', quantity: -5, dueDate: '2026-07-01' }, 'quantity'],
+    ['fractional quantity', { productName: 'P', quantity: 1.5, dueDate: '2026-07-01' }, 'quantity'],
+    ['quantity as string', { productName: 'P', quantity: '5', dueDate: '2026-07-01' }, 'quantity'],
+    ['malformed dueDate', { productName: 'P', quantity: 1, dueDate: '07/01/2026' }, 'dueDate'],
+    ['impossible dueDate', { productName: 'P', quantity: 1, dueDate: '2026-02-30' }, 'dueDate'],
+    ['dueDate in the past', { productName: 'P', quantity: 1, dueDate: '2026-06-14' }, 'dueDate'],
+    [
+      'client-supplied status',
+      { productName: 'P', quantity: 1, dueDate: '2026-07-01', status: 'Completed' },
+      '',
+    ],
+  ])('rejects %s with 400', async (_case, body, field) => {
+    const res = await request(ctx.app).post('/api/orders').send(body);
+
+    expect(res.status).toBe(400);
+    expect(errorCode(res)).toBe('VALIDATION_ERROR');
+    expect(errorFields(res)).toContain(field);
+  });
+
+  it('reports every invalid field at once', async () => {
+    const res = await request(ctx.app).post('/api/orders').send({});
+
+    expect(res.status).toBe(400);
+    expect(errorFields(res)).toEqual(
+      expect.arrayContaining(['productName', 'quantity', 'dueDate']),
+    );
+  });
+
+  it('rejects malformed JSON with 400', async () => {
+    const res = await request(ctx.app)
+      .post('/api/orders')
+      .set('Content-Type', 'application/json')
+      .send('{"productName": ');
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      error: { code: 'BAD_REQUEST', message: 'Request body is not valid JSON' },
+    });
+  });
+});
+
+describe('GET /api/orders', () => {
+  it('returns an empty page when there are no orders', async () => {
+    const res = await request(ctx.app).get('/api/orders');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      data: [],
+      pagination: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+    });
+  });
+
+  it('sorts by due date, earliest first', async () => {
+    await createOrder(ctx.app, { productName: 'C', dueDate: '2026-09-01' });
+    await createOrder(ctx.app, { productName: 'A', dueDate: '2026-07-01' });
+    await createOrder(ctx.app, { productName: 'B', dueDate: '2026-08-01' });
+
+    const res = await request(ctx.app).get('/api/orders');
+
+    expect((res.body.data as Order[]).map((o) => o.productName)).toEqual(['A', 'B', 'C']);
+  });
+
+  it('filters by status', async () => {
+    const started = await createOrder(ctx.app, { productName: 'Started' });
+    await createOrder(ctx.app, { productName: 'Waiting' });
+    await request(ctx.app).patch(`/api/orders/${started.id}`).send({ status: 'In Progress' });
+
+    const res = await request(ctx.app).get('/api/orders').query({ status: 'In Progress' });
+
+    expect(res.status).toBe(200);
+    expect((res.body.data as Order[]).map((o) => o.productName)).toEqual(['Started']);
+    expect(res.body.pagination.total).toBe(1);
+  });
+
+  it('paginates', async () => {
+    for (let day = 1; day <= 5; day++) {
+      await createOrder(ctx.app, { productName: `O${day}`, dueDate: `2026-07-0${day}` });
+    }
+
+    const res = await request(ctx.app).get('/api/orders').query({ page: 2, pageSize: 2 });
+
+    expect((res.body.data as Order[]).map((o) => o.productName)).toEqual(['O3', 'O4']);
+    expect(res.body.pagination).toEqual({ page: 2, pageSize: 2, total: 5, totalPages: 3 });
+  });
+
+  it.each([
+    ['unknown status', { status: 'Shipped' }, 'status'],
+    ['page 0', { page: 0 }, 'page'],
+    ['non-numeric page', { page: 'two' }, 'page'],
+    ['pageSize over 100', { pageSize: 101 }, 'pageSize'],
+  ])('rejects %s with 400', async (_case, query, field) => {
+    const res = await request(ctx.app).get('/api/orders').query(query);
+
+    expect(res.status).toBe(400);
+    expect(errorFields(res)).toContain(field);
+  });
+});
+
+describe('PATCH /api/orders/:id', () => {
+  const patch = (id: number | string, body: unknown) =>
+    request(ctx.app)
+      .patch(`/api/orders/${id}`)
+      .send(body as object);
+
+  it('moves an order through Pending -> In Progress -> Completed', async () => {
+    const order = await createOrder(ctx.app);
+    const later = new Date('2026-06-16T08:30:00.000Z');
+    ctx.clock.now = later;
+
+    const started = await patch(order.id, { status: 'In Progress' });
+    expect(started.status).toBe(200);
+    expect(started.body).toMatchObject({ id: order.id, status: 'In Progress' });
+    expect(started.body.updatedAt).toBe(later.toISOString());
+    expect(started.body.createdAt).toBe(order.createdAt);
+
+    const done = await patch(order.id, { status: 'Completed' });
+    expect(done.status).toBe(200);
+    expect(done.body.status).toBe('Completed');
+  });
+
+  it('allows In Progress -> Pending', async () => {
+    const order = await createOrder(ctx.app);
+    await patch(order.id, { status: 'In Progress' });
+
+    const res = await patch(order.id, { status: 'Pending' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('Pending');
+  });
+
+  it.each([
+    ['Pending', 'Completed', []],
+    ['Pending', 'Pending', []],
+    ['Completed', 'In Progress', ['In Progress', 'Completed']],
+    ['Completed', 'Pending', ['In Progress', 'Completed']],
+  ] as const)('rejects %s -> %s with 409', async (from, to, path) => {
+    const order = await createOrder(ctx.app);
+    for (const step of path) await patch(order.id, { status: step });
+
+    const res = await patch(order.id, { status: to });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatchObject({
+      code: 'INVALID_STATUS_TRANSITION',
+      details: { from, to },
+    });
+  });
+
+  it('leaves the order unchanged after a rejected transition', async () => {
+    const order = await createOrder(ctx.app);
+    await patch(order.id, { status: 'Completed' });
+
+    const res = await request(ctx.app).get('/api/orders');
+
+    expect(res.body.data[0]).toEqual(order);
+  });
+
+  it('returns 404 for an order that does not exist', async () => {
+    const res = await patch(999, { status: 'In Progress' });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: 'Order 999 not found' } });
+  });
+
+  it.each([['abc'], ['0'], ['1.5'], ['-1']])('rejects id "%s" with 400', async (id) => {
+    const res = await patch(id, { status: 'In Progress' });
+
+    expect(res.status).toBe(400);
+    expect(errorFields(res)).toContain('id');
+  });
+
+  it.each([
+    ['unknown status', { status: 'Shipped' }, 'status'],
+    ['missing status', {}, 'status'],
+    ['other fields', { status: 'In Progress', quantity: 5 }, ''],
+  ])('rejects a body with %s with 400', async (_case, body, field) => {
+    const order = await createOrder(ctx.app);
+
+    const res = await patch(order.id, body);
+
+    expect(res.status).toBe(400);
+    expect(errorFields(res)).toContain(field);
+  });
+});
+
+describe('error handling', () => {
+  it('returns 404 JSON for unknown routes', async () => {
+    const res = await request(ctx.app).get('/api/nope');
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({
+      error: { code: 'NOT_FOUND', message: 'Route GET /api/nope not found' },
+    });
+  });
+
+  it('returns 500 without leaking internals on unexpected errors', async () => {
+    const errors: unknown[] = [];
+    const original = console.error;
+    console.error = (err: unknown) => errors.push(err);
+    ctx.db.close();
+
+    try {
+      const res = await request(ctx.app).get('/api/orders');
+
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({
+        error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' },
+      });
+      expect(errors).toHaveLength(1);
+    } finally {
+      console.error = original;
+    }
+  });
+});

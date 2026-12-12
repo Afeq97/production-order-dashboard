@@ -1,0 +1,79 @@
+# Example requests for the Production Order API.
+# Open in VS Code with the "REST Client" extension (humao.rest-client) and click
+# "Send Request" above any request. Start the server first: `npm run dev`.
+# Run `npm run seed` for sample data.
+
+@baseUrl = http://localhost:3000
+@orderId = 1
+
+### Health check -> 200
+GET {{baseUrl}}/health
+
+### List orders (default: page 1, 20 per page, sorted by due date) -> 200
+GET {{baseUrl}}/api/orders
+
+### Filter by status (URL-encode the space in "In Progress") -> 200
+GET {{baseUrl}}/api/orders?status=In%20Progress
+
+### Paginate -> 200
+GET {{baseUrl}}/api/orders?page=2&pageSize=3
+
+### Create an order, due in 7 days -> 201
+POST {{baseUrl}}/api/orders
+Content-Type: application/json
+
+{
+  "productName": "Turbine Blade TB-4",
+  "quantity": 60,
+  "dueDate": "{{$datetime 'YYYY-MM-DD' 7 d}}"
+}
+
+### Start an order: Pending -> In Progress -> 200
+PATCH {{baseUrl}}/api/orders/{{orderId}}
+Content-Type: application/json
+
+{ "status": "In Progress" }
+
+### Finish an order: In Progress -> Completed -> 200
+PATCH {{baseUrl}}/api/orders/{{orderId}}
+Content-Type: application/json
+
+{ "status": "Completed" }
+
+### Put an order back: In Progress -> Pending -> 200
+PATCH {{baseUrl}}/api/orders/{{orderId}}
+Content-Type: application/json
+
+{ "status": "Pending" }
+
+#
+# Error cases
+#
+
+### Validation error: empty name, bad quantity, past date -> 400
+POST {{baseUrl}}/api/orders
+Content-Type: application/json
+
+{
+  "productName": "   ",
+  "quantity": 0,
+  "dueDate": "2020-01-01"
+}
+
+### Invalid query parameter -> 400
+GET {{baseUrl}}/api/orders?status=Shipped
+
+### Invalid transition: Completed is final -> 409 (run "Finish an order" first)
+PATCH {{baseUrl}}/api/orders/{{orderId}}
+Content-Type: application/json
+
+{ "status": "Pending" }
+
+### Order not found -> 404
+PATCH {{baseUrl}}/api/orders/9999
+Content-Type: application/json
+
+{ "status": "In Progress" }
+
+### Unknown route -> 404
+GET {{baseUrl}}/api/unknown
