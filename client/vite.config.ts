@@ -7,6 +7,7 @@ export default defineConfig({
   plugins: [vue()],
   server: {
     port: 5173,
+    // The client calls relative URLs (/api/...); in development Vite forwards them to the API.
     proxy: {
       '/api': API_TARGET,
       '/health': API_TARGET,
@@ -15,5 +16,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['tests/**/*.test.ts'],
+    restoreMocks: true,
+    unstubGlobals: true,
   },
 });

@@ -1,0 +1,292 @@
+<script setup lang="ts">
+import { computed, nextTick } from 'vue';
+import { NEXT_STEP, type Order } from '../domain/order';
+import { useOrdersStore } from '../stores/orders';
+import StatusBadge from './StatusBadge.vue';
+
+const store = useOrdersStore();
+
+const quantityFormat = new Intl.NumberFormat();
+// Due dates are calendar dates; format in UTC so no timezone shifts the day.
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+
+const formatDate = (isoDate: string) => dateFormat.format(new Date(`${isoDate}T00:00:00Z`));
+
+const page = computed(() => store.pagination.page);
+const totalPages = computed(() => Math.max(store.pagination.totalPages, 1));
+const showTable = computed(() => store.orders.length > 0);
+
+function actionLabel(order: Order): string {
+  const next = NEXT_STEP[order.status];
+  if (!next) return '';
+  if (store.updatingIds.has(order.id)) return `Updating order #${order.id}`;
+  return `${next.action} order #${order.id}, ${order.productName}: move to ${next.status}`;
+}
+
+async function advance(order: Order, event: MouseEvent): Promise<void> {
+  const button = event.currentTarget as HTMLElement;
+  const hadFocus = document.activeElement === button;
+  const updated = await store.advanceStatus(order);
+
+  // The button disappears once an order is final; keep keyboard focus in the row.
+  if (updated && hadFocus && !NEXT_STEP[updated.status]) {
+    await nextTick();
+    document.getElementById(`order-${updated.id}-final`)?.focus();
+  }
+}
+
+function goToPage(target: number): void {
+  if (target < 1 || target > totalPages.value || store.isLoading) return;
+  void store.fetchOrders(target);
+}
+</script>
+
+<template>
+  <section class="orders" aria-labelledby="orders-heading">
+    <div class="orders__header">
+      <h2 id="orders-heading">Orders</h2>
+      <p v-if="store.hasLoaded" class="orders__count">
+        {{ store.pagination.total }} {{ store.pagination.total === 1 ? 'order' : 'orders' }}
+      </p>
+    </div>
+
+    <div v-if="store.loadError" class="notice notice--error" role="alert">
+      <p>Couldn’t load orders. {{ store.loadError }}</p>
+      <button type="button" class="button button--secondary" @click="store.fetchOrders()">
+        Try again
+      </button>
+    </div>
+
+    <p v-if="store.actionError" class="notice notice--error" role="alert">
+      {{ store.actionError }}
+    </p>
+
+    <p v-if="!store.hasLoaded && store.isLoading" class="state" role="status">Loading orders…</p>
+
+    <p v-else-if="store.isEmpty && !store.loadError" class="state">
+      No production orders yet. Create the first one with the form.
+    </p>
+
+    <template v-if="showTable">
+      <div class="table-wrap">
+        <!-- Explicit roles keep table semantics when small screens restyle rows as cards. -->
+        <table class="orders-table" role="table" :aria-busy="store.isLoading">
+          <caption class="visually-hidden">
+            Production orders, sorted by due date. Page
+            {{
+              page
+            }}
+            of
+            {{
+              totalPages
+            }}.
+          </caption>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Order ID</th>
+              <th scope="col" role="columnheader">Product Name</th>
+              <th scope="col" role="columnheader" class="numeric">Quantity</th>
+              <th scope="col" role="columnheader">Status</th>
+              <th scope="col" role="columnheader">Due Date</th>
+              <th scope="col" role="columnheader">Action</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr v-for="order in store.orders" :key="order.id" role="row">
+              <td role="cell" data-label="Order ID">#{{ order.id }}</td>
+              <td role="cell" data-label="Product Name" class="product">
+                {{ order.productName }}
+              </td>
+              <td role="cell" data-label="Quantity" class="numeric">
+                {{ quantityFormat.format(order.quantity) }}
+              </td>
+              <td role="cell" data-label="Status"><StatusBadge :status="order.status" /></td>
+              <td role="cell" data-label="Due Date">
+                <time :datetime="order.dueDate">{{ formatDate(order.dueDate) }}</time>
+              </td>
+              <td role="cell" data-label="Action">
+                <button
+                  v-if="NEXT_STEP[order.status]"
+                  type="button"
+                  class="button button--small"
+                  :aria-label="actionLabel(order)"
+                  :aria-disabled="store.updatingIds.has(order.id)"
+                  @click="advance(order, $event)"
+                >
+                  {{
+                    store.updatingIds.has(order.id) ? 'Updating…' : NEXT_STEP[order.status]?.action
+                  }}
+                </button>
+                <span v-else :id="`order-${order.id}-final`" class="final" tabindex="-1">
+                  Done<span class="visually-hidden">: order #{{ order.id }} is completed</span>
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <nav v-if="totalPages > 1" class="pager" aria-label="Orders pages">
+        <button
+          type="button"
+          class="button button--secondary"
+          aria-label="Previous page"
+          :aria-disabled="page <= 1"
+          @click="goToPage(page - 1)"
+        >
+          Previous
+        </button>
+        <span aria-current="page">Page {{ page }} of {{ totalPages }}</span>
+        <button
+          type="button"
+          class="button button--secondary"
+          aria-label="Next page"
+          :aria-disabled="page >= totalPages"
+          @click="goToPage(page + 1)"
+        >
+          Next
+        </button>
+      </nav>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.orders__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.orders__count {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.state {
+  padding: 2rem 1rem;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.orders-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.orders-table[aria-busy='true'] tbody {
+  opacity: 0.6;
+}
+
+th,
+td {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+th {
+  background: var(--color-surface-alt);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.product {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.final {
+  color: var(--color-muted);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+/* Small screens: each row becomes a card with its own labels. */
+@media (max-width: 640px) {
+  .table-wrap {
+    overflow: visible;
+    border: none;
+    background: none;
+  }
+
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .orders-table,
+  tbody,
+  tr,
+  td {
+    display: block;
+  }
+
+  tr {
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-surface);
+  }
+
+  td,
+  tbody tr:last-child td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--color-border);
+    text-align: right;
+  }
+
+  td:last-child,
+  tbody tr:last-child td:last-child {
+    border-bottom: none;
+  }
+
+  td::before {
+    /* The header cell already names it for screen readers: show it, don't read it twice. */
+    content: attr(data-label);
+    content: attr(data-label) / '';
+    flex-shrink: 0;
+    font-weight: 600;
+    color: var(--color-muted);
+    text-align: left;
+  }
+}
+</style>

@@ -1,0 +1,254 @@
+<script setup lang="ts">
+import { computed, nextTick, reactive, ref, useTemplateRef } from 'vue';
+import { ApiError } from '../api/ordersApi';
+import {
+  ORDER_FIELDS,
+  localIsoDate,
+  toNewOrder,
+  validateOrderForm,
+  type OrderField,
+  type OrderFormErrors,
+  type OrderFormValues,
+} from '../domain/orderValidation';
+import { useOrdersStore } from '../stores/orders';
+
+const store = useOrdersStore();
+
+const emptyForm = (): OrderFormValues => ({ productName: '', quantity: '', dueDate: '' });
+
+const values = reactive<OrderFormValues>(emptyForm());
+/** Fields the user has left at least once: their errors show from then on. */
+const touched = reactive(new Set<OrderField>());
+const submitted = ref(false);
+/** Problems the server reported for the last submit, cleared as fields change. */
+const serverErrors = ref<OrderFormErrors>({});
+const formError = ref<string | null>(null);
+
+const inputs: Record<OrderField, Readonly<{ value: HTMLInputElement | null }>> = {
+  productName: useTemplateRef<HTMLInputElement>('productNameInput'),
+  quantity: useTemplateRef<HTMLInputElement>('quantityInput'),
+  dueDate: useTemplateRef<HTMLInputElement>('dueDateInput'),
+};
+
+const today = computed(() => localIsoDate());
+const clientErrors = computed(() => validateOrderForm(values, today.value));
+
+function errorFor(field: OrderField): string | undefined {
+  if (serverErrors.value[field]) return serverErrors.value[field];
+  if (!submitted.value && !touched.has(field)) return undefined;
+  return clientErrors.value[field];
+}
+
+const visibleErrors = computed<OrderFormErrors>(() =>
+  Object.fromEntries(ORDER_FIELDS.map((f) => [f, errorFor(f)])),
+);
+
+function describedBy(field: OrderField, hint?: string): string | undefined {
+  const ids = [hint, visibleErrors.value[field] ? `${field}-error` : undefined].filter(Boolean);
+  return ids.length > 0 ? ids.join(' ') : undefined;
+}
+
+function onInput(field: OrderField): void {
+  if (serverErrors.value[field]) {
+    const rest = { ...serverErrors.value };
+    delete rest[field];
+    serverErrors.value = rest;
+  }
+}
+
+function focusFirstInvalid(errors: OrderFormErrors): void {
+  const field = ORDER_FIELDS.find((f) => errors[f]);
+  if (field) inputs[field].value?.focus();
+}
+
+function reset(): void {
+  Object.assign(values, emptyForm());
+  touched.clear();
+  submitted.value = false;
+  serverErrors.value = {};
+}
+
+async function submit(): Promise<void> {
+  if (store.isCreating) return;
+  submitted.value = true;
+  formError.value = null;
+  serverErrors.value = {};
+
+  if (Object.keys(clientErrors.value).length > 0) {
+    focusFirstInvalid(clientErrors.value);
+    return;
+  }
+
+  try {
+    await store.createOrder(toNewOrder(values));
+    reset();
+    await nextTick();
+    inputs.productName.value?.focus();
+  } catch (error) {
+    const issues = error instanceof ApiError ? error.fieldIssues : [];
+    const known = issues.filter((i): i is { field: OrderField; message: string } =>
+      ORDER_FIELDS.includes(i.field as OrderField),
+    );
+    if (known.length > 0) {
+      serverErrors.value = Object.fromEntries(known.map((i) => [i.field, i.message]));
+      await nextTick();
+      focusFirstInvalid(serverErrors.value);
+    } else {
+      formError.value =
+        error instanceof ApiError ? error.message : 'Could not create the order. Please try again.';
+    }
+  }
+}
+</script>
+
+<template>
+  <section class="order-form" aria-labelledby="new-order-heading">
+    <h2 id="new-order-heading">New order</h2>
+    <p class="order-form__intro">All fields are required.</p>
+
+    <form novalidate @submit.prevent="submit">
+      <div class="field">
+        <label for="productName">Product Name</label>
+        <input
+          id="productName"
+          ref="productNameInput"
+          v-model="values.productName"
+          type="text"
+          name="productName"
+          autocomplete="off"
+          required
+          :aria-invalid="visibleErrors.productName ? 'true' : undefined"
+          :aria-describedby="describedBy('productName')"
+          @input="onInput('productName')"
+          @blur="touched.add('productName')"
+        />
+        <p v-if="visibleErrors.productName" id="productName-error" class="field__error">
+          {{ visibleErrors.productName }}
+        </p>
+      </div>
+
+      <div class="field">
+        <label for="quantity">Quantity</label>
+        <input
+          id="quantity"
+          ref="quantityInput"
+          v-model.number="values.quantity"
+          type="number"
+          name="quantity"
+          inputmode="numeric"
+          min="1"
+          step="1"
+          required
+          :aria-invalid="visibleErrors.quantity ? 'true' : undefined"
+          :aria-describedby="describedBy('quantity')"
+          @input="onInput('quantity')"
+          @blur="touched.add('quantity')"
+        />
+        <p v-if="visibleErrors.quantity" id="quantity-error" class="field__error">
+          {{ visibleErrors.quantity }}
+        </p>
+      </div>
+
+      <div class="field">
+        <label for="dueDate">Due Date</label>
+        <input
+          id="dueDate"
+          ref="dueDateInput"
+          v-model="values.dueDate"
+          type="date"
+          name="dueDate"
+          :min="today"
+          required
+          :aria-invalid="visibleErrors.dueDate ? 'true' : undefined"
+          :aria-describedby="describedBy('dueDate', 'dueDate-hint')"
+          @input="onInput('dueDate')"
+          @blur="touched.add('dueDate')"
+        />
+        <p id="dueDate-hint" class="field__hint">Today or later.</p>
+        <p v-if="visibleErrors.dueDate" id="dueDate-error" class="field__error">
+          {{ visibleErrors.dueDate }}
+        </p>
+      </div>
+
+      <p v-if="formError" class="notice notice--error" role="alert">{{ formError }}</p>
+
+      <button
+        type="submit"
+        class="button"
+        :aria-disabled="store.isCreating"
+        :aria-label="store.isCreating ? 'Creating order' : undefined"
+      >
+        {{ store.isCreating ? 'Creating…' : 'Create order' }}
+      </button>
+    </form>
+  </section>
+</template>
+
+<style scoped>
+.order-form {
+  padding: 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.order-form h2 {
+  margin-top: 0;
+}
+
+.order-form__intro {
+  margin: -0.5rem 0 1rem;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-bottom: 1rem;
+}
+
+label {
+  font-weight: 600;
+}
+
+input {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 6px;
+  font: inherit;
+  color: inherit;
+  background: var(--color-surface);
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+  box-shadow: 0 0 0 1px var(--color-danger);
+}
+
+.field__hint,
+.field__error {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.field__hint {
+  color: var(--color-muted);
+}
+
+.field__error {
+  color: var(--color-danger);
+  font-weight: 500;
+}
+
+.field__error::before {
+  content: '⚠ ';
+  content: '⚠ ' / '';
+}
+
+.order-form .button {
+  width: 100%;
+}
+</style>
