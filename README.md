@@ -1,19 +1,363 @@
 # Production Order Dashboard
 
-A dashboard where managers view, create, and update the status of production orders.
-Vue 3 + Pinia client, Express + SQLite API, in an npm workspaces monorepo.
+A small, production-minded dashboard where managers **view, create, and update the status of production orders**. A Vue 3 + Pinia client talks to an Express + SQLite API, in one TypeScript monorepo (npm workspaces).
+
+The domain is kept small on purpose. The effort goes into what makes it easy to grow:
+
+- clear layers;
+- strict validation at the edges;
+- an explicit status workflow;
+- tests at every level;
+- a deployment that runs with one command.
+
+- [Features](#features)
+- [Getting started](#getting-started)
+- [Tech choices](#tech-choices)
+- [Architecture](#architecture)
+- [API reference](#api-reference)
+- [Testing strategy](#testing-strategy)
+- [Scalability](#scalability)
+- [Assumptions](#assumptions)
+- [Future improvements](#future-improvements)
+- [For non-technical stakeholders](#for-non-technical-stakeholders)
+
+## Features
+
+- **Orders table:** Order ID, Product Name, Quantity, Status and Due Date, sorted by due date, with a status filter and paging.
+- **Status workflow:** each row has a button for the next allowed step (Start → Complete). The server enforces the rules: **Pending → In Progress → Completed**, and **In Progress → Pending** is also allowed. Completed is final.
+- **New order form:** validates as you type, using the same rules as the server, and shows the server's own messages under the right field if it rejects something.
+- **Loading, empty and error states:** an error comes with a retry button.
+- **Accessible:**
+  - a real table with headers and a caption;
+  - labelled fields, with errors linked to them and marked `aria-invalid`;
+  - `aria-live` announcements and a visible focus outline;
+  - everything works from the keyboard, and every button has a descriptive accessible name.
+- **Responsive:** below 640px each table row becomes a labelled card.
+- **Operations:** request logging, health check, clean shutdown, and Docker images for the API (Node) and the client (nginx).
+
+## Getting started
+
+### Prerequisites
+
+- **Node.js 22 or newer** (developed on Node 24) and npm 10 or newer. better-sqlite3 13 requires Node 22.
+- For the Docker option: Docker with Compose v2.
+
+### Run locally
+
+```bash
+npm ci            # install all workspaces
+npm run seed      # optional: load 10 sample orders (replaces existing orders)
+npm run dev       # API on http://localhost:3000, client on http://localhost:5173
+```
+
+Open **http://localhost:5173**. In development, Vite forwards `/api` and `/health` to the API, so the browser only ever talks to one origin.
+
+Configuration is optional; the defaults work. To change them, copy `server/.env.example` to `server/.env`:
+
+| Variable        | Default            | Meaning                                                     |
+| --------------- | ------------------ | ----------------------------------------------------------- |
+| `PORT`          | `3000`             | API port                                                    |
+| `DATABASE_PATH` | `./data/orders.db` | SQLite file, relative to `server/`. Created on first start. |
+
+> **Why there's a `.npmrc` with `ignore-scripts=true`:** better-sqlite3 includes build files, so by default npm tries to compile it from C++ source. That fails on machines without a C++ toolchain, which most don't have. The package already ships prebuilt binaries for Windows, macOS and Linux, so the project skips install scripts. `npm run …` and `npm test` work as normal.
+
+### Run with Docker
+
+```bash
+docker compose up --build                            # http://localhost:8080
+docker compose exec server node dist/db/seed.cli.js  # optional: sample data
+docker compose down                                  # stop (data is kept; add -v to delete it)
+```
+
+Compose runs two containers:
+
+- **`server`:** the compiled API. It runs as a non-root user, stores its data in SQLite on the `orders-data` volume, and has a health check.
+- **`client`:** the built Vue app, served by nginx. nginx also forwards `/api` to `server`, as the Vite proxy does in development. The client starts only once the server reports healthy.
+
+### Scripts (from the repository root)
+
+| Command             | What it does                                                         |
+| ------------------- | -------------------------------------------------------------------- |
+| `npm run dev`       | API (auto-restarts on changes) and Vite dev server together          |
+| `npm run seed`      | Replace all orders with 10 sample orders                             |
+| `npm test`          | All server and client tests                                          |
+| `npm run typecheck` | Strict TypeScript check of both workspaces                           |
+| `npm run lint`      | ESLint, plus a Prettier formatting check                             |
+| `npm run build`     | Compile the API to `server/dist`, bundle the client to `client/dist` |
+| `npm run format`    | Format everything with Prettier                                      |
+
+Coverage report for the API: `npm run test:coverage -w server`.
+
+## Tech choices
+
+| Choice                                   | Why                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **TypeScript, strict**                   | One language on both sides, and strict mode catches nulls and missing cases at compile time. `noUncheckedIndexedAccess` is also on, so `array[i]` must be checked before use.                                                                                                                                                         |
+| **Vue 3 + `<script setup>`**             | The Composition API keeps each component's state and logic together in plain, typed functions. Single-file components keep a component's template, logic and styles in one place, which suits a small set of focused components.                                                                                                      |
+| **Pinia**                                | Vue's official store, fully typed, with almost no boilerplate. All data access goes through the store, so components never call `fetch`. Loading, error and in-flight state lives in one place, and components stay simple to test.                                                                                                   |
+| **Express 5**                            | Small, widely known, no magic. Version 5 passes thrown errors to the error handler automatically, so routes need no `try/catch`. Express is kept at the edge: the business rules and SQL don't depend on it.                                                                                                                          |
+| **SQLite + better-sqlite3**              | Nothing to install or operate: the database is one file, which suits a take-home and a single-node deployment. better-sqlite3 is fast and synchronous, and its prepared statements make parameterised SQL the default. All SQL lives in one repository class, so moving to PostgreSQL is contained (see [Scalability](#scalability)). |
+| **zod**                                  | One schema gives runtime validation and the TypeScript type at once. Per-field problems map directly to the API's `details` array, which the client shows under each field.                                                                                                                                                           |
+| **Vitest** (+ Supertest, Vue Test Utils) | One fast test runner for both workspaces, sharing Vite's TypeScript setup. Supertest calls the Express app in memory without opening a port, and Vue Test Utils mounts real components with a real Pinia store.                                                                                                                       |
+| **ESLint + Prettier**                    | Prettier owns formatting, and ESLint (typescript-eslint, eslint-plugin-vue) owns correctness, so the two never conflict.                                                                                                                                                                                                              |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser["Client — Vue 3"]
+    C["Components<br/>OrderTable · OrderForm · StatusBadge"] --> S["Pinia store<br/>orders.ts"]
+    S --> A["API client<br/>ordersApi.ts (fetch only)"]
+  end
+
+  A -- "/api (Vite proxy in dev,<br/>nginx in Docker)" --> L
+
+  subgraph Server["API — Express"]
+    L["Request logger"] --> R["Routes<br/>validate with zod"]
+    R --> SV["Service<br/>status workflow"]
+    SV --> RP["Repository<br/>parameterised SQL"]
+    R -. "thrown errors" .-> E["Error handler<br/>{ error: { code, message, details } }"]
+  end
+
+  RP --> DB[("SQLite<br/>orders + indexes")]
+```
+
+Every layer has one job, and dependencies point only downwards:
+
+| Layer      | File(s)                                 | Responsibility                                                                                          | Knows nothing about  |
+| ---------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------- |
+| Routes     | `server/src/orders/order.routes.ts`     | Parse and validate input (`order.schema.ts`), call the service, pick the status code                    | SQL                  |
+| Service    | `server/src/orders/order.service.ts`    | Business rules: the allowed transitions, new orders start as Pending, a repeated status changes nothing | HTTP, SQL            |
+| Repository | `server/src/orders/order.repository.ts` | All SQL, as prepared statements; maps database rows to `Order` objects                                  | HTTP, business rules |
+| Middleware | `server/src/middleware/`                | Request logging, unknown routes (404), turning errors into the JSON error format                        | Orders               |
+
+Other points worth knowing:
+
+- **`createApp({ db, now, logRequest })`** builds the app without starting a server. The database, clock and logger are passed in, so tests use an in-memory database and a fixed clock. `index.ts` is the only file that opens the real database and starts listening.
+- **Errors** are typed classes (`ValidationError`, `NotFoundError`, `InvalidStatusTransitionError`), each carrying its HTTP status. One error handler turns them into `{ error: { code, message, details? } }`. Unexpected errors are logged in full on the server, while the client gets a plain 500 with no internal details.
+- **Migrations** are an ordered list. SQLite's `user_version` setting records how many have been applied, so each runs exactly once when the server starts.
+- **Status changes are safe under concurrent requests.** The update runs `… WHERE id = ? AND status = <the status we read>`. If two requests race, only one succeeds; the other gets a 409 instead of silently overwriting the first.
+- **The client** mirrors the server in three layers: `ordersApi.ts` makes the HTTP calls and turns error responses into a typed `ApiError`; the store holds state and ignores outdated responses; components render. The client's form rules (`domain/orderValidation.ts`) copy the server's zod rules for instant feedback, but the server's answer always wins.
+
+```
+server/src/
+  app.ts, index.ts, config.ts, errors.ts
+  db/          connection, migrations, seed
+  orders/      types · schema (zod) · repository (SQL) · service (rules) · routes (HTTP)
+  middleware/  requestLogger · notFound · errorHandler
+  lib/         validation helper, date helpers
+client/src/
+  api/ordersApi.ts     stores/orders.ts     domain/ (types, workflow, form rules)
+  components/          OrderTable · OrderForm · StatusBadge
+```
+
+## API reference
+
+The base URL is `http://localhost:3000` locally, or `http://localhost:8080` through Docker. Request and response bodies are JSON. [`server/requests.http`](server/requests.http) has every request below, ready to send from VS Code with the REST Client extension.
+
+### The `Order` object
+
+```json
+{
+  "id": 4,
+  "productName": "Gearbox Assembly G-90",
+  "quantity": 40,
+  "status": "In Progress",
+  "dueDate": "2026-12-15",
+  "createdAt": "2026-12-12T19:10:49.588Z",
+  "updatedAt": "2026-12-13T08:02:11.904Z"
+}
+```
+
+`status` is one of `"Pending"`, `"In Progress"` or `"Completed"`. `dueDate` is a calendar date (`YYYY-MM-DD`). The two timestamps are ISO 8601 in UTC.
+
+### `GET /api/orders`: list orders
+
+Lists orders by due date, earliest first, then by id.
+
+| Query param | Default | Rules                                   |
+| ----------- | ------- | --------------------------------------- |
+| `status`    | (all)   | `Pending`, `In Progress` or `Completed` |
+| `page`      | `1`     | Integer ≥ 1                             |
+| `pageSize`  | `20`    | Integer from 1 to 100                   |
+
+```http
+GET /api/orders?status=In%20Progress&page=1&pageSize=2
+```
+
+```json
+200 OK
+{
+  "data": [
+    { "id": 3, "productName": "Hydraulic Valve HV-3", "quantity": 80, "status": "In Progress",
+      "dueDate": "2026-12-11", "createdAt": "2026-12-12T19:10:49.588Z", "updatedAt": "2026-12-12T19:10:49.588Z" },
+    { "id": 4, "productName": "Gearbox Assembly G-90", "quantity": 40, "status": "In Progress",
+      "dueDate": "2026-12-15", "createdAt": "2026-12-12T19:10:49.588Z", "updatedAt": "2026-12-13T08:02:11.904Z" }
+  ],
+  "pagination": { "page": 1, "pageSize": 2, "total": 3, "totalPages": 2 }
+}
+```
+
+A page past the end returns an empty `data` array with the correct `total`. An unknown `status`, or a `page`/`pageSize` out of range, returns `400`.
+
+### `POST /api/orders`: create an order
+
+```http
+POST /api/orders
+Content-Type: application/json
+
+{ "productName": "  Turbine Blade TB-4 ", "quantity": 60, "dueDate": "2026-12-20" }
+```
+
+```json
+201 Created
+{
+  "id": 11, "productName": "Turbine Blade TB-4", "quantity": 60, "status": "Pending",
+  "dueDate": "2026-12-20", "createdAt": "2026-12-13T08:05:30.120Z", "updatedAt": "2026-12-13T08:05:30.120Z"
+}
+```
+
+| Field         | Rules                                                                                |
+| ------------- | ------------------------------------------------------------------------------------ |
+| `productName` | String; spaces at either end are trimmed; then 1–100 characters                      |
+| `quantity`    | Whole number ≥ 1 (a number, not the string `"5"`)                                    |
+| `dueDate`     | A real date as `YYYY-MM-DD`, today or later in UTC (see [Assumptions](#assumptions)) |
+
+New orders always start as `Pending`. Any other field, `status` included, is rejected. All invalid fields are reported together:
+
+```json
+400 Bad Request
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Invalid order",
+    "details": [
+      { "field": "productName", "message": "Must not be empty" },
+      { "field": "quantity", "message": "Must be greater than 0" },
+      { "field": "dueDate", "message": "Must not be in the past" }
+    ]
+  }
+}
+```
+
+### `PATCH /api/orders/:id`: change an order's status
+
+```http
+PATCH /api/orders/11
+Content-Type: application/json
+
+{ "status": "In Progress" }
+```
+
+Returns `200 OK` with the updated order, including a new `updatedAt`.
+
+- **Same status again:** returns `200` with the order unchanged. Nothing is written, so retrying a request is safe.
+- **A change the workflow doesn't allow:** returns `409`. `details.allowed` lists the statuses the order can move to:
+
+  ```json
+  409 Conflict
+  {
+    "error": {
+      "code": "INVALID_STATUS_TRANSITION",
+      "message": "Cannot change status from \"Completed\" to \"Pending\"",
+      "details": { "from": "Completed", "to": "Pending", "allowed": [] }
+    }
+  }
+  ```
+
+- **Unknown order:** returns `404` with `{ "error": { "code": "NOT_FOUND", "message": "Order 999 not found" } }`.
+- **Invalid id or body:** an `id` that isn't a positive integer, a missing or unknown `status`, or any extra field returns `400`.
+
+### `GET /health`
+
+Returns `200 OK` with `{ "status": "ok" }`. Docker and load balancers use it to check the API is up.
+
+### Errors
+
+Every error has the same shape: `{ "error": { "code", "message", "details"? } }`.
+
+| Status | `code`                      | When                                                                               |
+| ------ | --------------------------- | ---------------------------------------------------------------------------------- |
+| 400    | `VALIDATION_ERROR`          | Invalid body, query or id. `details` lists `{ field, message }` for each problem.  |
+| 400    | `BAD_REQUEST`               | The body is not valid JSON                                                         |
+| 404    | `NOT_FOUND`                 | Unknown order, or unknown route                                                    |
+| 409    | `INVALID_STATUS_TRANSITION` | The workflow doesn't allow the change, or another request changed the order first  |
+| 500    | `INTERNAL_ERROR`            | Anything unexpected. The detail is logged on the server, never sent to the client. |
+
+## Testing strategy
+
+```bash
+npm test                          # all API and client tests
+npm test -w server                # API tests only (or -w client for the client)
+npm run test:coverage -w server   # API tests with a coverage report
+npm run test:watch -w client      # re-run client tests on every change
+```
+
+Every test sets up its own data, so none depends on another: each API test gets a fresh in-memory SQLite database and its own adjustable clock, and mocks are reset after every test. To check this, run the tests in random order: `npx vitest run --sequence.shuffle` inside `server/` or `client/`.
+
+| Level                       | What it covers                                                                                                                                                                                                                                                                                                        |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **API (Supertest)**         | Every endpoint through the real Express app and a real database: 201 on create (with trimming); each validation rule giving 400; malformed JSON; listing, sorting, filtering and paging, alone and together; every allowed transition, the 409 cases, a repeated status giving 200; 404s; a 500 that leaks no detail. |
+| **Business rules (unit)**   | All 9 from→to status pairs checked against the workflow, and the protection against two requests changing the same order at once.                                                                                                                                                                                     |
+| **Database**                | Migrations create the indexes and can be run again safely; SQLite's query plan (`EXPLAIN QUERY PLAN`) confirms the filtered list uses the status index; the seed can be run repeatedly.                                                                                                                               |
+| **Client (Vue Test Utils)** | The table renders the right rows, columns and next-step buttons; the form flags quantity 0 and sends nothing; the app's loading, empty and error-with-retry states; filtering and paging through the real store against a fake API; the UTC date rule.                                                                |
+
+Approach:
+
+- **Mostly tests through the HTTP interface.** They check the behaviour a client sees, so refactoring the internals doesn't break them.
+- **Real collaborators, not mocks.** SQLite in memory is fast enough that no test needs a fake repository. On the client, only `fetch` is replaced.
+- **Tests that can fail.** New tests were checked by breaking the code they cover and confirming they fail. Coverage is a guide to find untested code, not a target: run `npm run test:coverage -w server` to see it.
+
+Not covered yet: browser-level end-to-end tests (see [Future improvements](#future-improvements)).
+
+## Scalability
+
+The app is sized for one site today. These are the decisions that let it grow, and the next steps in order.
+
+**Already in place**
+
+- **Pagination everywhere.** Lists are always paged, with a maximum `pageSize` of 100, so no request can fetch the whole table.
+- **Indexes that match the queries.** `(status, due_date, id)` serves "filter by status, sort by due date" directly from the index; `(due_date, id)` serves the default sort. A test checks that SQLite uses them.
+- **Safe concurrent updates.** Each status change applies only if the status is still the one that was read, so two managers acting at once cannot overwrite each other. This works the same on PostgreSQL.
+- **A stateless API.** No sessions or in-memory state; everything lives in the database. A health endpoint, clean shutdown and logs written to standard output make it ready for containers and orchestrators.
+
+**Next steps**
+
+1. **Move to PostgreSQL.** SQLite allows only one writer and lives on a single machine. All SQL is in `OrderRepository`, so the migration means:
+   - writing a PostgreSQL version of the repository (for example with `pg` or a query builder);
+   - making the service `async`, because PostgreSQL drivers are asynchronous while better-sqlite3 is synchronous;
+   - porting the migrations.
+
+   Routes, validation and the client stay unchanged. For very large tables, switch from page numbers to **keyset pagination** (`WHERE (due_date, id) > (?, ?)`), so deep pages cost the same as the first.
+
+2. **Run several API instances behind a load balancer.** Once the database is external, the API holds no state, so instances can be added behind any load balancer (nginx, a cloud load balancer, Kubernetes) using `/health` for checks. Clean shutdown means a rolling deploy doesn't cut off requests in progress.
+3. **Cache reads in Redis, when measurements justify it.** The best candidate is the default first page and per-status counts, which every dashboard asks for. Cache them with a short expiry (TTL) and clear them on every create or status change. Cached data shouldn't decide anything: the database's conditional update stays the source of truth.
+4. **Split order management into its own service, with events.** Once other systems such as MES, inventory or planning need to react to orders:
+   - run order management as its own service;
+   - publish domain events (`OrderCreated`, `OrderStatusChanged` with `from`, `to` and `at`) to a message broker: **RabbitMQ** for routing work to consumers, or **Kafka** when events must be kept and replayed (analytics, rebuilding read models);
+   - let MES pick up an order when it becomes In Progress, and let inventory reserve materials on creation and consume them on completion, so the order service never calls those systems directly.
+
+   To avoid losing events, write each event to an **outbox table** in the same transaction as the status change, and publish from there. Consumers must handle duplicate events safely; the idempotent `PATCH` already does.
 
 ## Assumptions
 
-- **Due dates are calendar dates, compared in UTC.** A due date is a plain `YYYY-MM-DD`
-  with no time or timezone. "Not in the past" means the due date is on or after
-  today's date in UTC, so **today is allowed**. The server enforces this, and the
-  client form applies the same UTC rule (including the date picker's minimum) so both
-  always agree. Near midnight this can differ from the user's local date by one day:
-  for example, at 07:00 in Singapore (UTC+8) on 16 June, UTC is still 15 June, so
-  15 June is accepted.
-- **Setting an order's current status again succeeds.** `PATCH /api/orders/:id` with
-  the status the order already has returns `200` with the order unchanged (it is
-  idempotent, so retries are safe); nothing is written and `updatedAt` stays the same.
-  Real changes must follow the allowed transitions (Pending → In Progress → Completed,
-  In Progress → Pending), otherwise the API returns `409`. Completed is final.
+- **Due dates are calendar dates, compared in UTC.** A due date is a plain `YYYY-MM-DD` with no time or timezone. "Not in the past" means the due date is on or after today's date in UTC, so **today is allowed**. The server enforces this, and the client form applies the same UTC rule (including the date picker's minimum) so both always agree. Near midnight this can differ from the user's local date by one day: for example, at 07:00 in Singapore (UTC+8) on 16 June, UTC is still 15 June, so 15 June is accepted.
+- **Setting an order's current status again succeeds.** `PATCH /api/orders/:id` with the status the order already has returns `200` with the order unchanged (it is idempotent, so retries are safe); nothing is written and `updatedAt` stays the same. Real changes must follow the allowed transitions, otherwise the API returns `409`. Completed is final.
+- **The UI only moves orders forward.** Each row's button offers the next step (Start, Complete). The API also allows In Progress → Pending, but the UI has no button for it yet.
+- **New orders always start as Pending**, and orders can't be edited or deleted. Neither was in scope.
+- **No authentication.** The dashboard assumes one trusted group of managers on a private network (see [Future improvements](#future-improvements)).
+- **A filtered list doesn't reshuffle while you work.** If you filter to Pending and click Start, the order stays visible (now In Progress) until the list next reloads, so keyboard focus and position aren't lost.
+- **Quantities are whole units** (no fractional quantities or units of measure). Ids are numbers assigned by the database.
+
+## Future improvements
+
+- **Authentication and roles.** Sign-in through the company's identity provider (OIDC/SSO), with roles enforced by the API: for example, managers create and plan orders, operators only advance status, and viewers read. Every request is then tied to a user.
+- **Audit log.** An append-only `order_events` table (order, from, to, who, when) written in the same transaction as each change. It gives a full history of each order, cycle-time reporting ("how long do orders sit in In Progress?"), and is the natural source for the outbox events above.
+- **Real-time updates.** Push changes to open dashboards with Server-Sent Events (or WebSockets), so a status changed on the shop floor appears for every manager without a refresh. Behind several instances this would go through Redis pub/sub or the message broker.
+- **Shared contract.** Generate an OpenAPI spec and the client's types from the zod schemas, instead of copying the rules by hand.
+- **Browser end-to-end tests and CI.** A few Playwright tests (create → start → complete, on desktop and mobile widths), plus automated accessibility checks with axe, run with lint, typecheck and unit tests in CI on every pull request.
+- **Workflow and UX:** a "Send back" button (In Progress → Pending), editing and cancelling orders, search, sortable columns, an overdue marker, and filters and page kept in the URL.
+
+## For non-technical stakeholders
+
+SuDu AI's goal is to automate 80% of routine operations in manufacturing and enterprise systems (ERP/MES). This dashboard is one early step toward that goal. Software can only take over routine work once that work is recorded the same way every time. In many factories, the status of production orders lives in spreadsheets, phone calls and memory. This dashboard gives every order one shared, trusted record: what is being made, how many, by when, and how far along it is. It also enforces the rules, so an order can't skip a step or be reopened once it's finished. Every change goes through a single, well-defined connection point, so other systems can safely read and update orders as well as people can. That is what lets routine steps be automated in later stages: a machine reporting that an order has started, materials reserved the moment an order is created, late orders flagged before anyone has to chase them, and an AI scheduler proposing what to work on next. Managers then spend their time on the exceptions rather than on routine updates. The dashboard doesn't automate those steps yet. It lays the reliable foundation they will build on.
