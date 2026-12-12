@@ -15,4 +15,13 @@ describe('request logging', () => {
     expect(lines[0]).toMatch(/^\S+Z GET \/api\/orders\?status=Pending 200 \d+\.\dms$/);
     expect(lines[1]).toMatch(/ GET \/nope 404 /);
   });
+
+  it('skips successful health checks so they do not bury real traffic', async () => {
+    const lines: string[] = [];
+    const app = createApp({ db: openDatabase(':memory:'), logRequest: (line) => lines.push(line) });
+
+    await request(app).get('/health');
+
+    expect(lines).toEqual([]);
+  });
 });

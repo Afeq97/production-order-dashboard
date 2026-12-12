@@ -1,6 +1,6 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OrderTable from '../src/components/OrderTable.vue';
 import type { Order, OrderStatus } from '../src/domain/order';
 import { useOrdersStore } from '../src/stores/orders';
@@ -39,13 +39,15 @@ function fakeApi(db: Order[]) {
   });
 }
 
+enableAutoUnmount(afterEach);
+
 let db: Order[];
 let api: ReturnType<typeof fakeApi>;
 
 async function mountTable() {
   const pinia = createPinia();
   setActivePinia(pinia);
-  const wrapper = mount(OrderTable, { global: { plugins: [pinia] } });
+  const wrapper = mount(OrderTable, { global: { plugins: [pinia] }, attachTo: document.body });
   await useOrdersStore().fetchOrders();
   await flushPromises();
   return wrapper;
@@ -118,6 +120,8 @@ describe('OrderTable pagination and filtering', () => {
 
     expect((wrapper.get('#status-filter').element as HTMLSelectElement).value).toBe('');
     expect(wrapper.findAll('tbody tr')).toHaveLength(20);
+    // The button is gone; focus lands on the filter it just reset.
+    expect(document.activeElement?.id).toBe('status-filter');
   });
 
   it('falls back to the last page when the current page no longer exists', async () => {

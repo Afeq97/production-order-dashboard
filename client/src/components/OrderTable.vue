@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick } from 'vue';
+import { computed, nextTick, useTemplateRef } from 'vue';
 import { NEXT_STEP, ORDER_STATUSES, type Order, type OrderStatus } from '../domain/order';
 import { useOrdersStore } from '../stores/orders';
 import StatusBadge from './StatusBadge.vue';
 
 const store = useOrdersStore();
+const heading = useTemplateRef<HTMLHeadingElement>('heading');
+const filterSelect = useTemplateRef<HTMLSelectElement>('filterSelect');
 
 const quantityFormat = new Intl.NumberFormat();
 // Due dates are calendar dates; format in UTC so no timezone shifts the day.
@@ -46,6 +48,22 @@ async function advance(order: Order, event: MouseEvent): Promise<void> {
   }
 }
 
+// Both buttons below disappear once they succeed. Move focus somewhere useful
+// instead of letting it fall back to the top of the page.
+async function retryLoad(): Promise<void> {
+  await store.fetchOrders();
+  if (!store.loadError) {
+    await nextTick();
+    heading.value?.focus();
+  }
+}
+
+async function showAllOrders(): Promise<void> {
+  await store.setStatusFilter(null);
+  await nextTick();
+  filterSelect.value?.focus();
+}
+
 function goToPage(target: number): void {
   if (target < 1 || target > totalPages.value || store.isLoading) return;
   void store.fetchOrders(target);
@@ -55,10 +73,15 @@ function goToPage(target: number): void {
 <template>
   <section class="orders" aria-labelledby="orders-heading">
     <div class="orders__header">
-      <h2 id="orders-heading">Orders</h2>
+      <h2 id="orders-heading" ref="heading" tabindex="-1">Orders</h2>
       <div class="orders__filter">
         <label for="status-filter">Status</label>
-        <select id="status-filter" :value="store.statusFilter ?? ''" @change="onFilterChange">
+        <select
+          id="status-filter"
+          ref="filterSelect"
+          :value="store.statusFilter ?? ''"
+          @change="onFilterChange"
+        >
           <option value="">All statuses</option>
           <option v-for="status in ORDER_STATUSES" :key="status" :value="status">
             {{ status }}
@@ -71,9 +94,7 @@ function goToPage(target: number): void {
 
     <div v-if="store.loadError" class="notice notice--error" role="alert">
       <p>Couldn’t load orders. {{ store.loadError }}</p>
-      <button type="button" class="button button--secondary" @click="store.fetchOrders()">
-        Try again
-      </button>
+      <button type="button" class="button button--secondary" @click="retryLoad">Try again</button>
     </div>
 
     <p v-if="store.actionError" class="notice notice--error" role="alert">
@@ -85,7 +106,7 @@ function goToPage(target: number): void {
     <template v-else-if="store.isEmpty && !store.loadError">
       <div v-if="store.statusFilter" class="state">
         <p>No {{ store.statusFilter }} orders.</p>
-        <button type="button" class="button button--secondary" @click="store.setStatusFilter(null)">
+        <button type="button" class="button button--secondary" @click="showAllOrders">
           Show all orders
         </button>
       </div>

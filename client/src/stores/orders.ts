@@ -45,7 +45,8 @@ export const useOrdersStore = defineStore('orders', () => {
   async function fetchOrders(page: number = pagination.value.page): Promise<void> {
     const requestId = ++latestListRequest;
     isLoading.value = true;
-    loadError.value = null;
+    // loadError is kept until this request settles, so a failed retry leaves the
+    // error (and its Try again button, which may have focus) in place.
     try {
       const result = await ordersApi.list({
         page,
@@ -64,6 +65,7 @@ export const useOrdersStore = defineStore('orders', () => {
       orders.value = result.data;
       pagination.value = result.pagination;
       hasLoaded.value = true;
+      loadError.value = null;
     } catch (error) {
       if (requestId !== latestListRequest) return;
       loadError.value = messageOf(error);

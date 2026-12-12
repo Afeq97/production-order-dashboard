@@ -30,8 +30,9 @@ const inputs: Record<OrderField, Readonly<{ value: HTMLInputElement | null }>> =
   dueDate: useTemplateRef<HTMLInputElement>('dueDateInput'),
 };
 
-const today = computed(() => todayUtcIsoDate());
-const clientErrors = computed(() => validateOrderForm(values, today.value));
+// "Today" is read fresh each time rather than cached, so a page left open past
+// midnight UTC still agrees with the server.
+const clientErrors = computed(() => validateOrderForm(values, todayUtcIsoDate()));
 
 function errorFor(field: OrderField): string | undefined {
   if (serverErrors.value[field]) return serverErrors.value[field];
@@ -74,8 +75,9 @@ async function submit(): Promise<void> {
   formError.value = null;
   serverErrors.value = {};
 
-  if (Object.keys(clientErrors.value).length > 0) {
-    focusFirstInvalid(clientErrors.value);
+  const errors = validateOrderForm(values, todayUtcIsoDate());
+  if (Object.keys(errors).length > 0) {
+    focusFirstInvalid(errors);
     return;
   }
 
@@ -157,7 +159,7 @@ async function submit(): Promise<void> {
           v-model="values.dueDate"
           type="date"
           name="dueDate"
-          :min="today"
+          :min="todayUtcIsoDate()"
           required
           :aria-invalid="visibleErrors.dueDate ? 'true' : undefined"
           :aria-describedby="describedBy('dueDate', 'dueDate-hint')"

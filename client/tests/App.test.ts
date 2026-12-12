@@ -1,6 +1,6 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 import App from '../src/App.vue';
 import type { Order, OrderPage } from '../src/domain/order';
@@ -31,7 +31,10 @@ function stubFetch(response: () => Promise<Response>) {
 const json = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
 
-const mountApp = () => mount(App, { global: { plugins: [createPinia()] } });
+// Attached to the document so focus can be checked; unmounted after each test.
+enableAutoUnmount(afterEach);
+const mountApp = () =>
+  mount(App, { global: { plugins: [createPinia()] }, attachTo: document.body });
 
 describe('App', () => {
   it('shows a loading state, then the orders', async () => {
@@ -73,5 +76,24 @@ describe('App', () => {
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     expect(wrapper.find('tbody').text()).toContain('Gearbox G-90');
+    // The button is gone, so focus moves to the orders heading, not the top of the page.
+    expect(document.activeElement?.id).toBe('orders-heading');
+  });
+
+  it('keeps the error and its button in place when a retry fails too', async () => {
+    stubFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+    const wrapper = mountApp();
+    await flushPromises();
+
+    const button = wrapper.get('[role="alert"] button');
+    (button.element as HTMLButtonElement).focus();
+    await button.trigger('click');
+    await nextTick();
+
+    // Still there while the retry is loading, and after it fails.
+    expect(wrapper.find('[role="alert"] button').exists()).toBe(true);
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain('Could not reach the server');
+    expect(document.activeElement).toBe(wrapper.get('[role="alert"] button').element);
   });
 });

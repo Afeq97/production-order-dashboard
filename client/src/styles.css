@@ -44,7 +44,11 @@ h2 {
 }
 
 /* Visible focus for every keyboard-reachable element. */
-:focus-visible {
+:focus-visible,
+/* Inputs always show focus. When a date input's calendar button has focus, the
+   input matches only :focus-within (not :focus or :focus-visible), and the
+   browser's own ring around the icon is faint. */
+input:focus-within {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
