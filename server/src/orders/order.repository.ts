@@ -40,6 +40,8 @@ export class OrderRepository {
   private readonly stmts: {
     listAll: Statement<{ limit: number; offset: number }, OrderRow>;
     listByStatus: Statement<{ status: OrderStatus; limit: number; offset: number }, OrderRow>;
+    allMatching: Statement<[], OrderRow>;
+    allMatchingStatus: Statement<{ status: OrderStatus }, OrderRow>;
     countAll: Statement<[], { total: number }>;
     countByStatus: Statement<{ status: OrderStatus }, { total: number }>;
     findById: Statement<{ id: number }, OrderRow>;
@@ -53,6 +55,8 @@ export class OrderRepository {
       listByStatus: db.prepare(
         `SELECT ${COLUMNS} FROM orders WHERE status = @status ${SORT} LIMIT @limit OFFSET @offset`,
       ),
+      allMatching: db.prepare(`SELECT ${COLUMNS} FROM orders ${SORT}`),
+      allMatchingStatus: db.prepare(`SELECT ${COLUMNS} FROM orders WHERE status = @status ${SORT}`),
       countAll: db.prepare('SELECT COUNT(*) AS total FROM orders'),
       countByStatus: db.prepare('SELECT COUNT(*) AS total FROM orders WHERE status = @status'),
       findById: db.prepare(`SELECT ${COLUMNS} FROM orders WHERE id = @id`),
@@ -79,6 +83,17 @@ export class OrderRepository {
       ? this.stmts.countByStatus.get({ status })!
       : this.stmts.countAll.get()!;
     return { orders: rows.map(toOrder), total };
+  }
+
+  /**
+   * Every order matching the filter, by due date. Used to sort by priority, which
+   * depends on today's date and so cannot be an indexed column (see README, Scalability).
+   */
+  listAllMatching(status?: OrderStatus): Order[] {
+    const rows = status
+      ? this.stmts.allMatchingStatus.all({ status })
+      : this.stmts.allMatching.all();
+    return rows.map(toOrder);
   }
 
   findById(id: number): Order | undefined {

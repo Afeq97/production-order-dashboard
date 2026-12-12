@@ -5,7 +5,7 @@ import OrderTable from '../src/components/OrderTable.vue';
 import type { Order, OrderStatus } from '../src/domain/order';
 import { useOrdersStore } from '../src/stores/orders';
 
-/** 25 orders: ids 1-25, every third one In Progress, none Completed. */
+/** 25 orders: ids 1-25, every third one In Progress, none Completed; order 7 scores highest. */
 function makeOrders(): Order[] {
   return Array.from({ length: 25 }, (_, i) => ({
     id: i + 1,
@@ -15,6 +15,8 @@ function makeOrders(): Order[] {
     dueDate: `2030-07-${String(i + 1).padStart(2, '0')}`,
     createdAt: '2030-06-01T00:00:00.000Z',
     updatedAt: '2030-06-01T00:00:00.000Z',
+    priorityScore: i + 1 === 7 ? 99 : 50 - i,
+    priorityLabel: (i + 1 === 7 ? 'High' : 'Medium') as Order['priorityLabel'],
   }));
 }
 
@@ -26,6 +28,9 @@ function fakeApi(db: Order[]) {
     const page = Number(url.searchParams.get('page'));
     const pageSize = Number(url.searchParams.get('pageSize'));
     const matching = db.filter((o) => !status || o.status === status);
+    if (url.searchParams.get('sort') === 'priority') {
+      matching.sort((a, b) => b.priorityScore - a.priorityScore);
+    }
     const body = {
       data: matching.slice((page - 1) * pageSize, page * pageSize),
       pagination: {
@@ -104,6 +109,24 @@ describe('OrderTable pagination and filtering', () => {
 
     expect(lastQuery().has('status')).toBe(false);
     expect(wrapper.get('.orders__count').text()).toBe('25 orders');
+  });
+
+  it('sorts by priority from the first page and marks the sorted column', async () => {
+    const wrapper = await mountTable();
+    const header = (name: string) => wrapper.findAll('thead th').find((th) => th.text() === name)!;
+    expect(header('Due Date').attributes('aria-sort')).toBe('ascending');
+    await wrapper.get('[aria-label="Next page"]').trigger('click');
+    await flushPromises();
+
+    await wrapper.get('#sort-by').setValue('priority');
+    await flushPromises();
+
+    expect(lastQuery().get('sort')).toBe('priority');
+    expect(lastQuery().get('page')).toBe('1');
+    expect(rowIds(wrapper)[0]).toBe('#7');
+    expect(header('Priority').attributes('aria-sort')).toBe('descending');
+    expect(header('Due Date').attributes('aria-sort')).toBeUndefined();
+    expect(wrapper.get('caption').text()).toContain('sorted by priority, highest first');
   });
 
   it('says when no orders match and offers to clear the filter', async () => {

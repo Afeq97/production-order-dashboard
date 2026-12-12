@@ -15,6 +15,7 @@ The domain is kept small on purpose. The effort goes into what makes it easy to 
 - [Tech choices](#tech-choices)
 - [Architecture](#architecture)
 - [API reference](#api-reference)
+- [Priority score (mock AI)](#priority-score-mock-ai)
 - [Testing strategy](#testing-strategy)
 - [Scalability](#scalability)
 - [Assumptions](#assumptions)
@@ -23,7 +24,8 @@ The domain is kept small on purpose. The effort goes into what makes it easy to 
 
 ## Features
 
-- **Orders table:** Order ID, Product Name, Quantity, Status and Due Date, sorted by due date, with a status filter and paging.
+- **Orders table:** Order ID, Product Name, Quantity, Status, Priority and Due Date, sorted by due date or by priority, with a status filter and paging.
+- **AI priority score (mock):** the server gives every order a 0–100 score and a High / Medium / Low label from its due date and quantity, shown as a coloured badge. Sorting by it puts what needs attention first at the top. See [Priority score](#priority-score-mock-ai).
 - **Status workflow:** each row has a button for the next allowed step (Start → Complete). The server enforces the rules: **Pending → In Progress → Completed**, and **In Progress → Pending** is also allowed. Completed is final.
 - **New order form:** validates as you type, using the same rules as the server, and shows the server's own messages under the right field if it rejects something.
 - **Loading, empty and error states:** an error comes with a retry button.
@@ -125,12 +127,12 @@ flowchart LR
 
 Every layer has one job, and dependencies point only downwards:
 
-| Layer      | File(s)                                 | Responsibility                                                                                          | Knows nothing about  |
-| ---------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------- |
-| Routes     | `server/src/orders/order.routes.ts`     | Parse and validate input (`order.schema.ts`), call the service, pick the status code                    | SQL                  |
-| Service    | `server/src/orders/order.service.ts`    | Business rules: the allowed transitions, new orders start as Pending, a repeated status changes nothing | HTTP, SQL            |
-| Repository | `server/src/orders/order.repository.ts` | All SQL, as prepared statements; maps database rows to `Order` objects                                  | HTTP, business rules |
-| Middleware | `server/src/middleware/`                | Request logging, unknown routes (404), turning errors into the JSON error format                        | Orders               |
+| Layer      | File(s)                                 | Responsibility                                                                                                                                                             | Knows nothing about  |
+| ---------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| Routes     | `server/src/orders/order.routes.ts`     | Parse and validate input (`order.schema.ts`), call the service, pick the status code                                                                                       | SQL                  |
+| Service    | `server/src/orders/order.service.ts`    | Business rules: the allowed transitions, new orders start as Pending, a repeated status changes nothing; adds the priority score (`priority.ts`) to every order it returns | HTTP, SQL            |
+| Repository | `server/src/orders/order.repository.ts` | All SQL, as prepared statements; maps database rows to `Order` objects                                                                                                     | HTTP, business rules |
+| Middleware | `server/src/middleware/`                | Request logging, unknown routes (404), turning errors into the JSON error format                                                                                           | Orders               |
 
 Other points worth knowing:
 
@@ -145,7 +147,7 @@ Other points worth knowing:
 server/src/
   app.ts, index.ts, config.ts, errors.ts
   db/          connection, migrations, seed
-  orders/      types · schema (zod) · repository (SQL) · service (rules) · routes (HTTP)
+  orders/      types · schema (zod) · repository (SQL) · service (rules) · priority (scoring) · routes (HTTP)
   middleware/  requestLogger · notFound · errorHandler
   lib/         validation helper, date helpers
 client/src/
@@ -167,21 +169,24 @@ The base URL is `http://localhost:3000` locally, or `http://localhost:8080` thro
   "status": "In Progress",
   "dueDate": "2026-12-15",
   "createdAt": "2026-12-12T19:10:49.588Z",
-  "updatedAt": "2026-12-13T08:02:11.904Z"
+  "updatedAt": "2026-12-13T08:02:11.904Z",
+  "priorityScore": 77,
+  "priorityLabel": "High"
 }
 ```
 
-`status` is one of `"Pending"`, `"In Progress"` or `"Completed"`. `dueDate` is a calendar date (`YYYY-MM-DD`). The two timestamps are ISO 8601 in UTC.
+`status` is one of `"Pending"`, `"In Progress"` or `"Completed"`. `dueDate` is a calendar date (`YYYY-MM-DD`). The two timestamps are ISO 8601 in UTC. `priorityScore` (0–100) and `priorityLabel` (`High`, `Medium` or `Low`) are calculated for today's date each time the order is returned; they are not stored (see [Priority score](#priority-score-mock-ai)).
 
 ### `GET /api/orders`: list orders
 
-Lists orders by due date, earliest first, then by id.
+Lists orders by due date, earliest first (or by priority with `sort=priority`), then by id.
 
-| Query param | Default | Rules                                   |
-| ----------- | ------- | --------------------------------------- |
-| `status`    | (all)   | `Pending`, `In Progress` or `Completed` |
-| `page`      | `1`     | Integer ≥ 1                             |
-| `pageSize`  | `20`    | Integer from 1 to 100                   |
+| Query param | Default   | Rules                                                                                     |
+| ----------- | --------- | ----------------------------------------------------------------------------------------- |
+| `status`    | (all)     | `Pending`, `In Progress` or `Completed`                                                   |
+| `page`      | `1`       | Integer ≥ 1                                                                               |
+| `pageSize`  | `20`      | Integer from 1 to 100                                                                     |
+| `sort`      | `dueDate` | `dueDate` (earliest first) or `priority` (highest score first; ties by due date, then id) |
 
 ```http
 GET /api/orders?status=In%20Progress&page=1&pageSize=2
@@ -192,15 +197,17 @@ GET /api/orders?status=In%20Progress&page=1&pageSize=2
 {
   "data": [
     { "id": 3, "productName": "Hydraulic Valve HV-3", "quantity": 80, "status": "In Progress",
-      "dueDate": "2026-12-11", "createdAt": "2026-12-12T19:10:49.588Z", "updatedAt": "2026-12-12T19:10:49.588Z" },
+      "dueDate": "2026-12-11", "createdAt": "2026-12-12T19:10:49.588Z", "updatedAt": "2026-12-12T19:10:49.588Z",
+      "priorityScore": 84, "priorityLabel": "High" },
     { "id": 4, "productName": "Gearbox Assembly G-90", "quantity": 40, "status": "In Progress",
-      "dueDate": "2026-12-15", "createdAt": "2026-12-12T19:10:49.588Z", "updatedAt": "2026-12-13T08:02:11.904Z" }
+      "dueDate": "2026-12-15", "createdAt": "2026-12-12T19:10:49.588Z", "updatedAt": "2026-12-13T08:02:11.904Z",
+      "priorityScore": 77, "priorityLabel": "High" }
   ],
   "pagination": { "page": 1, "pageSize": 2, "total": 3, "totalPages": 2 }
 }
 ```
 
-A page past the end returns an empty `data` array with the correct `total`. An unknown `status`, or a `page`/`pageSize` out of range, returns `400`.
+A page past the end returns an empty `data` array with the correct `total`. An unknown `status` or `sort`, or a `page`/`pageSize` out of range, returns `400`.
 
 ### `POST /api/orders`: create an order
 
@@ -215,7 +222,8 @@ Content-Type: application/json
 201 Created
 {
   "id": 11, "productName": "Turbine Blade TB-4", "quantity": 60, "status": "Pending",
-  "dueDate": "2026-12-20", "createdAt": "2026-12-13T08:05:30.120Z", "updatedAt": "2026-12-13T08:05:30.120Z"
+  "dueDate": "2026-12-20", "createdAt": "2026-12-13T08:05:30.120Z", "updatedAt": "2026-12-13T08:05:30.120Z",
+  "priorityScore": 67, "priorityLabel": "Medium"
 }
 ```
 
@@ -286,6 +294,51 @@ Every error has the same shape: `{ "error": { "code", "message", "details"? } }`
 | 409    | `INVALID_STATUS_TRANSITION` | The workflow doesn't allow the change, or another request changed the order first  |
 | 500    | `INTERNAL_ERROR`            | Anything unexpected. The detail is logged on the server, never sent to the client. |
 
+## Priority score (mock AI)
+
+Every order the API returns carries a `priorityScore` from 0 to 100 and a `priorityLabel`. It stands in for an AI model that tells managers what to work on first. For now it's a transparent formula in one pure function, [`server/src/orders/priority.ts`](server/src/orders/priority.ts), calculated against today's UTC date each time an order is returned.
+
+```text
+urgency = clamp(1 − daysUntilDue / 30, 0, 1)            1 if due today or overdue, 0 if due in 30+ days
+volume  = clamp(log10(quantity) / log10(10 000), 0, 1)  0 for 1 unit, 0.5 for 100, 1 for 10,000 or more
+score   = round(100 × (0.7 × urgency + 0.3 × volume))   Completed orders always score 0
+label   = High if score ≥ 70, Medium if ≥ 40, otherwise Low
+```
+
+| Rule                                          | Why                                                                                                                                   |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **Due date weighs 0.7**                       | Deadlines drive production: a large order due next month can wait, a small one due today can't.                                       |
+| **Quantity weighs 0.3**                       | Bigger orders tie up more machine time and material, so they need attention earlier.                                                  |
+| **Urgency falls linearly over 30 days**       | Beyond a month out, the due date doesn't change today's decisions.                                                                    |
+| **Quantity on a log scale, capped at 10,000** | Quantities range from 1 to tens of thousands. Each tenfold increase adds the same points, so one huge order can't outweigh deadlines. |
+| **Overdue counts the same as due today**      | Both need action now. (A later version could rank overdue orders higher.)                                                             |
+| **Completed scores 0**                        | There's nothing left to prioritise.                                                                                                   |
+
+For example, with today as 13 December 2026:
+
+| Order                 | Due                     | Quantity | Score     |
+| --------------------- | ----------------------- | -------: | --------- |
+| Hydraulic Valve HV-3  | 11 Dec (2 days overdue) |       80 | 84 High   |
+| Gearbox Assembly G-90 | 15 Dec (in 2 days)      |       40 | 77 High   |
+| Any order             | today                   |        1 | 70 High   |
+| Turbine Blade TB-4    | 20 Dec (in 7 days)      |       60 | 67 Medium |
+| Sensor Module SM-1    | 27 Dec (in 14 days)     |      750 | 59 Medium |
+| Any Completed order   | any                     |      any | 0 Low     |
+
+In the dashboard, the Priority column shows a coloured badge with the label and score. Choosing **Sort by → Priority (AI score)** puts the highest scores first (`GET /api/orders?sort=priority`).
+
+### Replacing it with a real model
+
+The formula sits behind one function with a small contract: an order and today's date in, `{ score, label }` out. A trained model can take its place without changing the routes, the client or the API's shape:
+
+1. **Collect outcomes.** The audit log in [Future improvements](#future-improvements) records when each order changed status and whether it finished late. "Finished after its due date", or "days late", becomes the target to predict.
+2. **Add the signals the formula ignores:** product type and routing, past cycle times per product, current machine or line load, material availability from inventory, supplier lead times, and customer importance.
+3. **Train and evaluate offline**, for example with gradient-boosted trees, which suit tabular data and can explain each prediction. Use this formula as the baseline the model has to beat.
+4. **Serve it** in one of two ways:
+   - **Batch:** a scheduled job, or a consumer of order events, scores the open orders and writes the result to an indexed `priority_score` column. This also lets sorting by priority become a plain SQL `ORDER BY`.
+   - **Online:** `priority.ts` calls a model endpoint with a short timeout, falling back to this formula if the call fails.
+5. **Keep it explainable and safe.** Return the main reasons with each score ("due in 2 days, large order"), roll it out behind a feature flag, compare it with the formula on live data, and keep measuring accuracy as real outcomes come in.
+
 ## Testing strategy
 
 ```bash
@@ -300,6 +353,7 @@ Every test sets up its own data, so none depends on another: each API test gets 
 | Level                       | What it covers                                                                                                                                                                                                                                                                                                        |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **API (Supertest)**         | Every endpoint through the real Express app and a real database: 201 on create (with trimming); each validation rule giving 400; malformed JSON; listing, sorting, filtering and paging, alone and together; every allowed transition, the 409 cases, a repeated status giving 200; 404s; a 500 that leaks no detail. |
+| **Priority score (unit)**   | Due today, overdue, very large quantities (up to `Number.MAX_SAFE_INTEGER`), Completed orders, the label thresholds, the documented examples, the score rising with each input, and always a whole number from 0 to 100.                                                                                              |
 | **Business rules (unit)**   | All 9 from→to status pairs checked against the workflow, and the protection against two requests changing the same order at once.                                                                                                                                                                                     |
 | **Database**                | Migrations create the indexes and can be run again safely; SQLite's query plan (`EXPLAIN QUERY PLAN`) confirms the filtered list uses the status index; the seed can be run repeatedly.                                                                                                                               |
 | **Client (Vue Test Utils)** | The table renders the right rows, columns and next-step buttons; the form flags quantity 0 and sends nothing; the app's loading, empty and error-with-retry states; filtering and paging through the real store against a fake API; the UTC date rule.                                                                |
@@ -329,6 +383,7 @@ The app is sized for one site today. These are the decisions that let it grow, a
 **Already in place**
 
 - **Pagination everywhere.** Lists are always paged, with a maximum `pageSize` of 100, so no request can fetch the whole table.
+- **Sorting by priority happens in memory, on purpose.** The score depends on today's date, so it can't be an indexed column that stays correct. For `sort=priority`, the API loads the orders matching the filter, scores them, sorts them and returns one page. That is fast for thousands of open orders. Beyond that, store the score in an indexed column refreshed by a daily job and on every write (it only changes once a day as due dates approach), the same design a batch ML model would use.
 - **Indexes that match the queries.** `(status, due_date, id)` serves "filter by status, sort by due date" directly from the index; `(due_date, id)` serves the default sort. A test checks that SQLite uses them.
 - **Safe concurrent updates.** Each status change applies only if the status is still the one that was read, so two managers acting at once cannot overwrite each other. This works the same on PostgreSQL.
 - **A stateless API.** No sessions or in-memory state; everything lives in the database. A health endpoint, clean shutdown and logs written to standard output make it ready for containers and orchestrators.
@@ -359,6 +414,7 @@ The app is sized for one site today. These are the decisions that let it grow, a
 - **New orders always start as Pending**, and orders can't be edited or deleted. Neither was in scope.
 - **No authentication.** The dashboard assumes one trusted group of managers on a private network (see [Future improvements](#future-improvements)).
 - **A filtered list doesn't reshuffle while you work.** If you filter to Pending and click Start, the order stays visible (now In Progress) until the list next reloads, so keyboard focus and position aren't lost.
+- **Priority is calculated, not stored.** It uses today's UTC date each time an order is returned, so an open order's score rises day by day as its due date approaches. Overdue orders score the same as orders due today, and Completed orders always score 0.
 - **Quantities are whole units** (no fractional quantities or units of measure). Ids are numbers assigned by the database.
 
 ## Future improvements

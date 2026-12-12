@@ -1,4 +1,4 @@
-import type { NewOrder, Order, OrderPage, OrderStatus } from '../domain/order';
+import type { NewOrder, Order, OrderPage, OrderSort, OrderStatus } from '../domain/order';
 
 const ORDERS_URL = '/api/orders';
 
@@ -75,6 +75,7 @@ export interface ListOrdersQuery {
   page?: number;
   pageSize?: number;
   status?: OrderStatus;
+  sort?: OrderSort;
 }
 
 export const ordersApi = {

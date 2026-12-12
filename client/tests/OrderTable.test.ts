@@ -14,6 +14,8 @@ const mockOrders: Order[] = [
     dueDate: '2030-07-01',
     createdAt: '2030-06-01T00:00:00.000Z',
     updatedAt: '2030-06-01T00:00:00.000Z',
+    priorityScore: 86,
+    priorityLabel: 'High',
   },
   {
     id: 2,
@@ -23,6 +25,8 @@ const mockOrders: Order[] = [
     dueDate: '2030-07-15',
     createdAt: '2030-06-01T00:00:00.000Z',
     updatedAt: '2030-06-02T00:00:00.000Z',
+    priorityScore: 52,
+    priorityLabel: 'Medium',
   },
   {
     id: 3,
@@ -32,6 +36,8 @@ const mockOrders: Order[] = [
     dueDate: '2030-08-01',
     createdAt: '2030-06-01T00:00:00.000Z',
     updatedAt: '2030-06-03T00:00:00.000Z',
+    priorityScore: 0,
+    priorityLabel: 'Low',
   },
 ];
 
@@ -54,6 +60,7 @@ describe('OrderTable', () => {
       'Product Name',
       'Quantity',
       'Status',
+      'Priority',
       'Due Date',
       'Action',
     ]);
@@ -66,7 +73,12 @@ describe('OrderTable', () => {
     expect(cells[1]!.text()).toBe('Gearbox Assembly G-90');
     expect(cells[2]!.text()).toBe('40');
     expect(cells[3]!.text()).toBe('Pending');
-    expect(cells[4]!.get('time').attributes('datetime')).toBe('2030-07-01');
+    // The priority badge shows label and score; screen readers also hear what they mean.
+    const badge = cells[4]!.get('.priority-badge');
+    expect(badge.classes()).toContain('priority-badge--high');
+    expect(badge.text()).toBe('High priority, score 86');
+    expect(cells[5]!.get('time').attributes('datetime')).toBe('2030-07-01');
+    expect(rows[2]!.get('.priority-badge').text()).toBe('Low priority, score 0');
 
     // Each row offers the next allowed step; Completed has none.
     expect(rows[0]!.get('button').text()).toBe('Start');

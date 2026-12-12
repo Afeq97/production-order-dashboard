@@ -13,6 +13,8 @@ const order: Order = {
   dueDate: '2030-07-01',
   createdAt: '2030-06-01T00:00:00.000Z',
   updatedAt: '2030-06-01T00:00:00.000Z',
+  priorityScore: 45,
+  priorityLabel: 'Medium',
 };
 
 function page(orders: Order[]): OrderPage {
@@ -46,7 +48,10 @@ describe('App', () => {
 
     await flushPromises();
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/orders?page=1&pageSize=20', expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/orders?page=1&pageSize=20&sort=dueDate',
+      expect.anything(),
+    );
     expect(wrapper.find('tbody').text()).toContain('Gearbox G-90');
     expect(wrapper.text()).not.toContain('Loading orders…');
   });

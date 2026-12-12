@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { isIsoDate } from '../lib/dates.js';
-import { ORDER_STATUSES } from './order.types.js';
+import { ORDER_SORTS, ORDER_STATUSES } from './order.types.js';
 
 export const PRODUCT_NAME_MAX_LENGTH = 100;
 export const DEFAULT_PAGE_SIZE = 20;
@@ -50,6 +50,9 @@ export const orderParamsSchema = z.object({
 /** Query string of GET /api/orders. */
 export const listOrdersQuerySchema = z.object({
   status: statusSchema.optional(),
+  sort: z
+    .enum(ORDER_SORTS, { error: `Must be one of: ${ORDER_SORTS.join(', ')}` })
+    .default('dueDate'),
   page: z.coerce.number().int('Must be a whole number').min(1, 'Must be at least 1').default(1),
   pageSize: z.coerce
     .number()

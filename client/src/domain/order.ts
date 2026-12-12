@@ -4,6 +4,13 @@ export const ORDER_STATUSES = ['Pending', 'In Progress', 'Completed'] as const;
 
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
+export type PriorityLabel = 'High' | 'Medium' | 'Low';
+
+/** How the list is ordered: by due date (default) or by AI priority score. */
+export const ORDER_SORTS = ['dueDate', 'priority'] as const;
+
+export type OrderSort = (typeof ORDER_SORTS)[number];
+
 export interface Order {
   id: number;
   productName: string;
@@ -13,6 +20,9 @@ export interface Order {
   dueDate: string;
   createdAt: string;
   updatedAt: string;
+  /** 0–100, computed by the server for today (server/src/orders/priority.ts). */
+  priorityScore: number;
+  priorityLabel: PriorityLabel;
 }
 
 export interface NewOrder {

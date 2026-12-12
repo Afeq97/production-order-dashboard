@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Order } from '../src/orders/order.types.js';
+import type { OrderWithPriority as Order } from '../src/orders/order.types.js';
 import { buildTestApp, createOrder, NOW, TODAY, type TestContext } from './helpers.js';
 
 let ctx: TestContext;
@@ -28,6 +28,9 @@ describe('POST /api/orders', () => {
       dueDate: '2026-07-01',
       createdAt: NOW.toISOString(),
       updatedAt: NOW.toISOString(),
+      // Due in 16 days, 40 units: 100 × (0.7 × 14/30 + 0.3 × log10(40)/4) = 44.7.
+      priorityScore: 45,
+      priorityLabel: 'Medium',
     });
   });
 
@@ -189,8 +192,81 @@ describe('GET /api/orders', () => {
     expect(res.body.pagination).toMatchObject({ page: 5, total: 1, totalPages: 1 });
   });
 
+  describe('priority', () => {
+    // Due-date order is D, A, B, C; priority order is B, A, C, D.
+    async function createScenario() {
+      const d = await createOrder(ctx.app, { productName: 'D', quantity: 9999, dueDate: TODAY });
+      await createOrder(ctx.app, { productName: 'A', quantity: 1, dueDate: '2026-06-16' });
+      await createOrder(ctx.app, { productName: 'B', quantity: 5000, dueDate: '2026-06-20' });
+      await createOrder(ctx.app, { productName: 'C', quantity: 40, dueDate: '2026-06-25' });
+      for (const status of ['In Progress', 'Completed']) {
+        await request(ctx.app).patch(`/api/orders/${d.id}`).send({ status });
+      }
+    }
+    const summary = (res: request.Response) =>
+      (res.body.data as Order[]).map(
+        (o) => `${o.productName}:${o.priorityScore}:${o.priorityLabel}`,
+      );
+
+    it('includes a score and label on every order, sorted by due date by default', async () => {
+      await createScenario();
+
+      const res = await request(ctx.app).get('/api/orders');
+
+      expect(summary(res)).toEqual(['D:0:Low', 'A:68:Medium', 'B:86:High', 'C:59:Medium']);
+    });
+
+    it('sorts by priority, highest first', async () => {
+      await createScenario();
+
+      const res = await request(ctx.app).get('/api/orders').query({ sort: 'priority' });
+
+      expect(res.status).toBe(200);
+      expect(summary(res)).toEqual(['B:86:High', 'A:68:Medium', 'C:59:Medium', 'D:0:Low']);
+    });
+
+    it('pages and filters in priority order', async () => {
+      await createScenario();
+
+      const paged = await request(ctx.app)
+        .get('/api/orders')
+        .query({ sort: 'priority', page: 2, pageSize: 2 });
+      const pending = await request(ctx.app)
+        .get('/api/orders')
+        .query({ sort: 'priority', status: 'Pending' });
+
+      expect(summary(paged)).toEqual(['C:59:Medium', 'D:0:Low']);
+      expect(paged.body.pagination).toEqual({ page: 2, pageSize: 2, total: 4, totalPages: 2 });
+      expect(summary(pending)).toEqual(['B:86:High', 'A:68:Medium', 'C:59:Medium']);
+    });
+
+    it('breaks ties by due date, then id', async () => {
+      await createOrder(ctx.app, { productName: 'Later', quantity: 1, dueDate: '2026-08-01' });
+      await createOrder(ctx.app, { productName: 'First', quantity: 1, dueDate: '2026-07-20' });
+      await createOrder(ctx.app, { productName: 'Second', quantity: 1, dueDate: '2026-07-20' });
+
+      const res = await request(ctx.app).get('/api/orders').query({ sort: 'priority' });
+
+      // All three are 30+ days out with one unit, so all score 0.
+      expect(summary(res)).toEqual(['First:0:Low', 'Second:0:Low', 'Later:0:Low']);
+    });
+
+    it('returns the priority on create and on status changes', async () => {
+      const created = await createOrder(ctx.app, { quantity: 1, dueDate: TODAY });
+      expect(created).toMatchObject({ priorityScore: 70, priorityLabel: 'High' });
+
+      await request(ctx.app).patch(`/api/orders/${created.id}`).send({ status: 'In Progress' });
+      const done = await request(ctx.app)
+        .patch(`/api/orders/${created.id}`)
+        .send({ status: 'Completed' });
+
+      expect(done.body).toMatchObject({ priorityScore: 0, priorityLabel: 'Low' });
+    });
+  });
+
   it.each([
     ['unknown status', { status: 'Shipped' }, 'status'],
+    ['unknown sort', { sort: 'name' }, 'sort'],
     ['page 0', { page: 0 }, 'page'],
     ['non-numeric page', { page: 'two' }, 'page'],
     ['pageSize over 100', { pageSize: 101 }, 'pageSize'],
@@ -264,7 +340,12 @@ describe('PATCH /api/orders/:id', () => {
     const res = await patch(order.id, { status });
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual(current);
+    // The stored order is unchanged. Its priority is recomputed for the new day.
+    expect(res.body).toEqual({
+      ...current,
+      priorityScore: expect.any(Number),
+      priorityLabel: expect.any(String),
+    });
     expect(res.body.updatedAt).not.toBe(ctx.clock.now.toISOString());
   });
 

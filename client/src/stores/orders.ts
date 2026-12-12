@@ -5,6 +5,7 @@ import {
   NEXT_STEP,
   type NewOrder,
   type Order,
+  type OrderSort,
   type OrderStatus,
   type Pagination,
 } from '../domain/order';
@@ -20,6 +21,7 @@ export const useOrdersStore = defineStore('orders', () => {
   const pagination = ref<Pagination>({ page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 0 });
   /** Show only orders in this status; null means all. */
   const statusFilter = ref<OrderStatus | null>(null);
+  const sortBy = ref<OrderSort>('dueDate');
 
   /** A list request is in flight. */
   const isLoading = ref(false);
@@ -52,6 +54,7 @@ export const useOrdersStore = defineStore('orders', () => {
         page,
         pageSize: PAGE_SIZE,
         status: statusFilter.value ?? undefined,
+        sort: sortBy.value,
       });
       if (requestId !== latestListRequest) return;
 
@@ -77,6 +80,12 @@ export const useOrdersStore = defineStore('orders', () => {
   /** Changes the status filter and starts again from the first page. */
   function setStatusFilter(status: OrderStatus | null): Promise<void> {
     statusFilter.value = status;
+    return fetchOrders(1);
+  }
+
+  /** Changes the sort order and starts again from the first page. */
+  function setSort(sort: OrderSort): Promise<void> {
+    sortBy.value = sort;
     return fetchOrders(1);
   }
 
@@ -133,6 +142,7 @@ export const useOrdersStore = defineStore('orders', () => {
     orders,
     pagination,
     statusFilter,
+    sortBy,
     isLoading,
     hasLoaded,
     loadError,
@@ -143,6 +153,7 @@ export const useOrdersStore = defineStore('orders', () => {
     isEmpty,
     fetchOrders,
     setStatusFilter,
+    setSort,
     createOrder,
     advanceStatus,
   };

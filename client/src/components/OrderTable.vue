@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, useTemplateRef } from 'vue';
-import { NEXT_STEP, ORDER_STATUSES, type Order, type OrderStatus } from '../domain/order';
+import {
+  NEXT_STEP,
+  ORDER_STATUSES,
+  type Order,
+  type OrderSort,
+  type OrderStatus,
+} from '../domain/order';
 import { useOrdersStore } from '../stores/orders';
+import PriorityBadge from './PriorityBadge.vue';
 import StatusBadge from './StatusBadge.vue';
 
 const store = useOrdersStore();
@@ -23,6 +30,28 @@ const countLabel = computed(() => {
   const noun = total === 1 ? 'order' : 'orders';
   return store.statusFilter ? `${total} ${store.statusFilter} ${noun}` : `${total} ${noun}`;
 });
+
+const SORT_LABELS: Record<OrderSort, string> = {
+  dueDate: 'Due date',
+  priority: 'Priority (AI score)',
+};
+
+const caption = computed(() => {
+  const filter = store.statusFilter ? ` with status ${store.statusFilter}` : '';
+  const sort =
+    store.sortBy === 'priority' ? 'by priority, highest first' : 'by due date, earliest first';
+  return `Production orders${filter}, sorted ${sort}. Page ${page.value} of ${totalPages.value}.`;
+});
+
+/** aria-sort for a column header: tells screen readers which column the list is sorted by. */
+function ariaSort(column: OrderSort): 'ascending' | 'descending' | undefined {
+  if (store.sortBy !== column) return undefined;
+  return column === 'priority' ? 'descending' : 'ascending';
+}
+
+function onSortChange(event: Event): void {
+  void store.setSort((event.target as HTMLSelectElement).value as OrderSort);
+}
 
 function onFilterChange(event: Event): void {
   const value = (event.target as HTMLSelectElement).value;
@@ -88,6 +117,14 @@ function goToPage(target: number): void {
           </option>
         </select>
       </div>
+      <div class="orders__filter">
+        <label for="sort-by">Sort by</label>
+        <select id="sort-by" :value="store.sortBy" @change="onSortChange">
+          <option v-for="(label, value) in SORT_LABELS" :key="value" :value="value">
+            {{ label }}
+          </option>
+        </select>
+      </div>
       <!-- Polite live region: announces the new total when the filter or page changes. -->
       <p v-if="store.hasLoaded" class="orders__count" aria-live="polite">{{ countLabel }}</p>
     </div>
@@ -118,16 +155,9 @@ function goToPage(target: number): void {
         <!-- Explicit roles keep table semantics when small screens restyle rows as cards. -->
         <table class="orders-table" role="table" :aria-busy="store.isLoading">
           <caption class="visually-hidden">
-            Production orders{{
-              store.statusFilter ? ` with status ${store.statusFilter}` : ''
-            }}, sorted by due date. Page
             {{
-              page
+              caption
             }}
-            of
-            {{
-              totalPages
-            }}.
           </caption>
           <thead role="rowgroup">
             <tr role="row">
@@ -135,7 +165,8 @@ function goToPage(target: number): void {
               <th scope="col" role="columnheader">Product Name</th>
               <th scope="col" role="columnheader" class="numeric">Quantity</th>
               <th scope="col" role="columnheader">Status</th>
-              <th scope="col" role="columnheader">Due Date</th>
+              <th scope="col" role="columnheader" :aria-sort="ariaSort('priority')">Priority</th>
+              <th scope="col" role="columnheader" :aria-sort="ariaSort('dueDate')">Due Date</th>
               <th scope="col" role="columnheader">Action</th>
             </tr>
           </thead>
@@ -149,6 +180,9 @@ function goToPage(target: number): void {
                 {{ quantityFormat.format(order.quantity) }}
               </td>
               <td role="cell" data-label="Status"><StatusBadge :status="order.status" /></td>
+              <td role="cell" data-label="Priority">
+                <PriorityBadge :label="order.priorityLabel" :score="order.priorityScore" />
+              </td>
               <td role="cell" data-label="Due Date">
                 <time :datetime="order.dueDate">{{ formatDate(order.dueDate) }}</time>
               </td>
@@ -296,6 +330,11 @@ tbody tr:last-child td {
 .product {
   font-weight: 500;
   overflow-wrap: anywhere;
+}
+
+/* Keep "11 Dec 2026" on one line; product names wrap instead. */
+time {
+  white-space: nowrap;
 }
 
 .final {

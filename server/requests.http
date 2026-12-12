@@ -18,6 +18,9 @@ GET {{baseUrl}}/api/orders?status=In%20Progress
 ### Paginate -> 200
 GET {{baseUrl}}/api/orders?page=2&pageSize=3
 
+### Sort by AI priority score, highest first -> 200
+GET {{baseUrl}}/api/orders?sort=priority
+
 ### Create an order, due in 7 days -> 201
 POST {{baseUrl}}/api/orders
 Content-Type: application/json
