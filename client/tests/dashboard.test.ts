@@ -196,6 +196,54 @@ describe('orders view on a phone', () => {
   });
 });
 
+describe('small-screen extras', () => {
+  it('labels overdue orders "Overdue" on the order cards and in Needs attention', async () => {
+    const late = makeOrder('Pending', '2020-01-01');
+    const onTime = makeOrder('In Progress', '2999-01-01');
+    const lateButDone = makeOrder('Completed', '2020-01-01');
+    stubOrdersApi([late, onTime, lateButDone]);
+    const wrapper = mountApp();
+    await flushPromises();
+
+    const attention = wrapper.findAll('.attention__item');
+    expect(attention.map((i) => i.find('.overdue-badge').exists())).toEqual([true, false]);
+
+    await wrapper
+      .findAll('#sidebar-nav a')
+      .find((a) => a.text() === 'Orders')!
+      .trigger('click');
+    await flushPromises();
+    const rows = wrapper.findAll('tbody tr');
+    const flagged = rows
+      .filter((r) => r.find('.overdue-badge').exists())
+      .map((r) => r.get('.product').text());
+    expect(flagged).toEqual([late.productName]);
+    // In the status cell, so screen readers hear "Pending, Overdue" under the Status column.
+    expect(
+      rows
+        .find((r) => r.text().includes(late.productName))!
+        .get('.cell-status')
+        .text(),
+    ).toBe('Pending, Overdue');
+  });
+
+  it('has the user and Log out in the menu', async () => {
+    stubOrdersApi([]);
+    const wrapper = mountApp();
+    await flushPromises();
+    const user = wrapper.get('#sidebar-nav .sidebar__user');
+
+    expect(user.get('.sidebar__avatar').text()).toBe('AL');
+    expect(user.get('.sidebar__name').text()).toBe('Signed in as Ada Lovelace');
+
+    await wrapper.get('.sidebar__menu-button').trigger('click');
+    await user.get('.sidebar__logout').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('h1').text()).toBe('Log in');
+    expect(sessionStorage.length).toBe(0);
+  });
+});
+
 describe('needs attention', () => {
   it('lists open orders by priority, and opens Orders sorted by priority', async () => {
     const urgent = {

@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { isOverdue } from '../domain/order';
+import { todayUtcIsoDate } from '../domain/orderValidation';
 import { useOrdersStore } from '../stores/orders';
+import OverdueBadge from './OverdueBadge.vue';
 import PriorityBadge from './PriorityBadge.vue';
 import StatusBadge from './StatusBadge.vue';
 
@@ -43,6 +46,7 @@ async function viewAll(): Promise<void> {
         </span>
         <span class="attention__badges">
           <StatusBadge :status="order.status" />
+          <OverdueBadge v-if="isOverdue(order, todayUtcIsoDate())" />
           <PriorityBadge :label="order.priorityLabel" :score="order.priorityScore" />
         </span>
         <span class="attention__due">
@@ -120,6 +124,11 @@ async function viewAll(): Promise<void> {
   gap: 0.5rem;
 }
 
+/* Small screens only: the desktop list is unchanged. */
+.attention__badges :deep(.overdue-badge) {
+  display: none;
+}
+
 .attention__due {
   font-size: 0.875rem;
   color: var(--color-muted);
@@ -134,6 +143,18 @@ async function viewAll(): Promise<void> {
 
   .attention__due {
     text-align: left;
+  }
+
+  .attention__badges {
+    flex-wrap: wrap;
+  }
+
+  .attention__badges :deep(.overdue-badge) {
+    display: inline-block;
+  }
+
+  .attention .button {
+    min-height: 2.75rem;
   }
 }
 </style>

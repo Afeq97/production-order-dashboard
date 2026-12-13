@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { ref, useTemplateRef } from 'vue';
+import { computed, ref, useTemplateRef } from 'vue';
+import { initialsOf } from '../domain/user';
+import { useAuthStore } from '../stores/auth';
 import AppBrand from './AppBrand.vue';
 import type { View } from '../views';
 import AppIcon, { type IconName } from './AppIcon.vue';
 
 defineProps<{ current: View }>();
 const emit = defineEmits<{ select: [view: View] }>();
+
+const auth = useAuthStore();
+const initials = computed(() => initialsOf(auth.username ?? ''));
 
 interface NavItem {
   label: string;
@@ -25,6 +30,11 @@ const menuButton = useTemplateRef<HTMLButtonElement>('menuButton');
 function go(item: NavItem): void {
   menuOpen.value = false;
   emit('select', item.view);
+}
+
+function logOut(): void {
+  menuOpen.value = false;
+  auth.logout();
 }
 
 function closeMenu(): void {
@@ -66,6 +76,18 @@ function closeMenu(): void {
           </a>
         </li>
       </ul>
+
+      <!-- Small screens only: the header has no room for the user, so it lives here. -->
+      <div class="sidebar__user">
+        <span class="sidebar__avatar" aria-hidden="true">{{ initials }}</span>
+        <span class="sidebar__name">
+          <span class="visually-hidden">Signed in as </span>{{ auth.username }}
+        </span>
+        <button type="button" class="sidebar__logout" @click="logOut">
+          <AppIcon name="logout" />
+          Log out
+        </button>
+      </div>
     </nav>
   </header>
 </template>
@@ -131,6 +153,10 @@ function closeMenu(): void {
   background: rgb(255 255 255 / 0.08);
 }
 
+.sidebar__user {
+  display: none;
+}
+
 .sidebar__link[aria-current='page'] {
   color: #fff;
   background: var(--color-sidebar-active);
@@ -166,6 +192,57 @@ function closeMenu(): void {
 
   .sidebar__nav {
     padding-top: 0.75rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .sidebar__user {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+    padding: 0.75rem 0.75rem 0;
+    border-top: 1px solid rgb(255 255 255 / 0.2);
+  }
+
+  .sidebar__avatar {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--color-accent-dark);
+    background: var(--color-accent-light);
+  }
+
+  .sidebar__name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 700;
+    color: #fff;
+    overflow-wrap: anywhere;
+  }
+
+  .sidebar__logout {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0 1rem;
+    border: 1px solid rgb(255 255 255 / 0.35);
+    border-radius: var(--radius-small);
+    font: inherit;
+    font-weight: 600;
+    color: #fff;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .sidebar__logout:hover {
+    background: rgb(255 255 255 / 0.08);
   }
 }
 </style>

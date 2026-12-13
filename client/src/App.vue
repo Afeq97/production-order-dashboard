@@ -9,6 +9,7 @@ import OrderForm from './components/OrderForm.vue';
 import OrderTable from './components/OrderTable.vue';
 import SummaryCards from './components/SummaryCards.vue';
 import { useMediaQuery } from './composables/useMediaQuery';
+import { initialsOf } from './domain/user';
 import { useAuthStore } from './stores/auth';
 import { useOrdersStore } from './stores/orders';
 import { viewFromHash, type View } from './views';
@@ -61,16 +62,7 @@ async function startNewOrder(): Promise<void> {
   await orderForm.value?.focus();
 }
 
-/** "demo" → "DE", "Ada Lovelace" → "AL". */
-const initials = computed(() => {
-  const words = (auth.username ?? '')
-    .trim()
-    .split(/[\s._-]+/)
-    .filter(Boolean);
-  const letters =
-    words.length > 1 ? words[0]![0]! + words[words.length - 1]![0]! : (words[0] ?? '').slice(0, 2);
-  return letters.toUpperCase();
-});
+const initials = computed(() => initialsOf(auth.username ?? ''));
 
 // Logged in: load the orders. Logged out (by choice or a 401): forget them.
 watch(
@@ -299,6 +291,15 @@ function focusTop(): void {
   .topbar,
   .content {
     padding-inline: 1rem;
+  }
+
+  /* The user and Log out move into the menu (AppSidebar) on small screens. */
+  .user {
+    display: none;
+  }
+
+  .topbar__actions .button {
+    min-height: 2.75rem;
   }
 }
 

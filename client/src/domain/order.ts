@@ -51,3 +51,11 @@ export const NEXT_STEP: Readonly<
   'In Progress': { status: 'Completed', action: 'Complete' },
   Completed: null,
 };
+
+/**
+ * Not completed, and due before `today` (a UTC `YYYY-MM-DD`). Due today is not
+ * overdue: the same rule as the server's due-date check and the summary count.
+ */
+export function isOverdue(order: Pick<Order, 'status' | 'dueDate'>, today: string): boolean {
+  return order.status !== 'Completed' && order.dueDate < today;
+}

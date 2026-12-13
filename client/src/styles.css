@@ -187,3 +187,18 @@ input:focus-within {
     transition: transform 0.15s ease;
   }
 }
+
+/* Small screens: every control is at least 44px tall, a comfortable tap target. */
+@media (max-width: 640px) {
+  .button,
+  .skip-link,
+  input,
+  select {
+    min-height: 2.75rem;
+  }
+
+  .skip-link {
+    display: inline-flex;
+    align-items: center;
+  }
+}

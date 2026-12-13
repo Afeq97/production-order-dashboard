@@ -7,7 +7,10 @@ import {
   type OrderSort,
   type OrderStatus,
 } from '../domain/order';
+import { isOverdue } from '../domain/order';
+import { todayUtcIsoDate } from '../domain/orderValidation';
 import { useOrdersStore } from '../stores/orders';
+import OverdueBadge from './OverdueBadge.vue';
 import PriorityBadge from './PriorityBadge.vue';
 import StatusBadge from './StatusBadge.vue';
 
@@ -179,7 +182,11 @@ function goToPage(target: number): void {
               <td role="cell" class="numeric cell-qty">
                 {{ quantityFormat.format(order.quantity) }}
               </td>
-              <td role="cell" class="cell-status"><StatusBadge :status="order.status" /></td>
+              <td role="cell" class="cell-status">
+                <StatusBadge :status="order.status" />
+                <!-- Today is read on each render, so it rolls over at midnight UTC. -->
+                <OverdueBadge v-if="isOverdue(order, todayUtcIsoDate())" />
+              </td>
               <td role="cell" class="cell-priority">
                 <PriorityBadge :label="order.priorityLabel" :score="order.priorityScore" />
               </td>
@@ -355,6 +362,11 @@ time {
   color: var(--color-muted);
 }
 
+/* The Overdue label is for the small-screen cards only: the desktop table is unchanged. */
+.cell-status :deep(.overdue-badge) {
+  display: none;
+}
+
 .pager {
   display: flex;
   align-items: center;
@@ -495,9 +507,16 @@ time {
     text-align: right;
   }
 
-  /* Line 2: the badges. */
+  /* Line 2: the badges (status, plus Overdue when it applies, then priority). */
   .cell-status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
     order: 3;
+  }
+
+  .cell-status :deep(.overdue-badge) {
+    display: inline-block;
   }
 
   .cell-priority {
