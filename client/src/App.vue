@@ -8,6 +8,7 @@ import NeedsAttention from './components/NeedsAttention.vue';
 import OrderForm from './components/OrderForm.vue';
 import OrderTable from './components/OrderTable.vue';
 import SummaryCards from './components/SummaryCards.vue';
+import { useMediaQuery } from './composables/useMediaQuery';
 import { useAuthStore } from './stores/auth';
 import { useOrdersStore } from './stores/orders';
 import { viewFromHash, type View } from './views';
@@ -17,6 +18,13 @@ const store = useOrdersStore();
 const main = useTemplateRef<HTMLElement>('main');
 const title = useTemplateRef<HTMLHeadingElement>('title');
 const orderForm = useTemplateRef<InstanceType<typeof OrderForm>>('orderForm');
+
+/**
+ * Phones show the order list first and the (collapsed) form after it. The DOM
+ * order changes too, not just the look, so keyboard and screen reader order
+ * match what's on screen. Same breakpoint as the card layout.
+ */
+const isPhone = useMediaQuery('(max-width: 640px)');
 
 const VIEW_TITLES: Record<View, { eyebrow: string; title: string }> = {
   dashboard: { eyebrow: 'Dashboard', title: 'Overview' },
@@ -50,7 +58,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', onHashChange));
 /** "+ New order": open the Orders view with the cursor in the form. */
 async function startNewOrder(): Promise<void> {
   await showView('orders');
-  orderForm.value?.focus();
+  await orderForm.value?.focus();
 }
 
 /** "demo" → "DE", "Ada Lovelace" → "AL". */
@@ -147,8 +155,9 @@ function focusTop(): void {
           <NeedsAttention @view-all="showView('orders')" />
         </template>
         <template v-else>
+          <OrderTable v-if="isPhone" />
           <OrderForm ref="orderForm" />
-          <OrderTable />
+          <OrderTable v-if="!isPhone" />
         </template>
       </div>
     </main>

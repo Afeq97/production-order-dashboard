@@ -56,6 +56,29 @@ describe('OrderForm', () => {
     expect(wrapper.findAll('.field__error')).toHaveLength(3);
   });
 
+  it('has a toggle (shown on small screens) that opens the form and moves to the first field', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const wrapper = mount(OrderForm, {
+      global: { plugins: [createPinia()] },
+      attachTo: document.body,
+    });
+    const toggle = wrapper.get('.order-form__toggle');
+
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+    expect(toggle.attributes('aria-controls')).toBe('new-order-body');
+    expect(wrapper.find('#new-order-body').exists()).toBe(true);
+
+    await toggle.trigger('click');
+    await flushPromises();
+    expect(toggle.attributes('aria-expanded')).toBe('true');
+    expect(wrapper.classes()).toContain('is-expanded');
+    expect(document.activeElement?.id).toBe('productName');
+
+    await toggle.trigger('click');
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+    wrapper.unmount();
+  });
+
   it('uses the current UTC date even after the page has been open past midnight', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2030-03-10T23:50:00Z'));

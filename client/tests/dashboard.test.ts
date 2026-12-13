@@ -167,6 +167,35 @@ describe('app shell', () => {
   });
 });
 
+describe('orders view on a phone', () => {
+  it('puts the order list before the form, and "New order" opens the collapsed form', async () => {
+    // Pretend the screen is phone-sized: (max-width: 640px) matches.
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(max-width: 640px)',
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    stubOrdersApi([makeOrder('Pending', '2999-01-01')]);
+    const wrapper = mountApp();
+    await flushPromises();
+    await wrapper
+      .findAll('.topbar button')
+      .find((b) => b.text() === 'New order')!
+      .trigger('click');
+    await flushPromises();
+
+    const sections = wrapper
+      .findAll('.content > section')
+      .map((s) => s.attributes('aria-labelledby'));
+    expect(sections).toEqual(['orders-heading', 'new-order-heading']);
+    expect(wrapper.get('.order-form__toggle').attributes('aria-expanded')).toBe('true');
+    expect(document.activeElement?.id).toBe('productName');
+  });
+});
+
 describe('needs attention', () => {
   it('lists open orders by priority, and opens Orders sorted by priority', async () => {
     const urgent = {

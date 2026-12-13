@@ -38,7 +38,7 @@ The domain is kept small on purpose. The effort goes into what makes it easy to 
   - `aria-live` announcements and a visible focus outline;
   - everything works from the keyboard, and every button has a descriptive accessible name.
 - **Two tabs, one page:** a sidebar switches between **Dashboard** (summary cards for total, pending, in-progress and overdue orders, plus a "Needs attention" list of the five open orders with the highest priority score) and **Orders** (the new-order form and the full table). The tab is kept in the URL (`#dashboard`, `#orders`), so Back and refresh work without a router. The header has a "New order" button and the signed-in user. The summary uses the existing list API: per-status totals, and the overdue count from each open status sorted by due date.
-- **Responsive:** below 900px the sidebar becomes a top bar with a menu button; below 640px each table row becomes a labelled card.
+- **Responsive:** below 900px the sidebar becomes a top bar with a menu button; below 640px each order becomes a compact card (product and id, the status and priority badges, "Qty · Due", and the action button), the order list comes before the new-order form, which stays collapsed until you tap "New order", and the filter and sort sit side by side. Tap targets are at least 44px.
 - **Operations:** request logging, health check, clean shutdown, security headers (helmet in the API, the same basics in nginx), Docker images for the API (Node) and the client (nginx), and CI on every push and pull request.
 
 ## Getting started

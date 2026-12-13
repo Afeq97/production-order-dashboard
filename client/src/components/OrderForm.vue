@@ -11,8 +11,17 @@ import {
   type OrderFormValues,
 } from '../domain/orderValidation';
 import { useOrdersStore } from '../stores/orders';
+import AppIcon from './AppIcon.vue';
 
 const store = useOrdersStore();
+
+/**
+ * Small screens only: the form starts collapsed behind its "New order" button,
+ * so the list comes first. On wider screens CSS ignores this and the form is
+ * always open.
+ */
+const expanded = ref(false);
+const section = useTemplateRef<HTMLElement>('section');
 
 const emptyForm = (): OrderFormValues => ({ productName: '', quantity: '', dueDate: '' });
 
@@ -77,9 +86,20 @@ function reset(): void {
   serverErrors.value = {};
 }
 
-/** Used by the "New order" buttons: brings the form into view, ready to type. */
-function focus(): void {
-  inputs.productName.value?.focus();
+/** Used by the header's "New order" button: opens the form, scrolls to it, ready to type. */
+async function focus(): Promise<void> {
+  expanded.value = true;
+  await nextTick();
+  section.value?.scrollIntoView?.({ block: 'start' });
+  inputs.productName.value?.focus({ preventScroll: true });
+}
+
+async function toggle(): Promise<void> {
+  expanded.value = !expanded.value;
+  if (expanded.value) {
+    await nextTick();
+    inputs.productName.value?.focus();
+  }
 }
 
 defineExpose({ focus });
@@ -119,87 +139,108 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <section class="card order-form" aria-labelledby="new-order-heading">
-    <h2 id="new-order-heading">New order</h2>
-    <p class="order-form__intro">All fields are required.</p>
-
-    <form novalidate @submit.prevent="submit">
-      <div class="field">
-        <label for="productName">Product Name</label>
-        <input
-          id="productName"
-          ref="productNameInput"
-          v-model="values.productName"
-          type="text"
-          name="productName"
-          autocomplete="off"
-          required
-          :aria-invalid="visibleErrors.productName ? 'true' : undefined"
-          :aria-describedby="describedBy('productName')"
-          @input="onInput('productName')"
-          @blur="onBlur('productName')"
-        />
-        <p v-if="visibleErrors.productName" id="productName-error" class="field__error">
-          {{ visibleErrors.productName }}
-        </p>
-      </div>
-
-      <div class="field">
-        <label for="quantity">Quantity</label>
-        <input
-          id="quantity"
-          ref="quantityInput"
-          v-model.number="values.quantity"
-          type="number"
-          name="quantity"
-          inputmode="numeric"
-          min="1"
-          step="1"
-          required
-          :aria-invalid="visibleErrors.quantity ? 'true' : undefined"
-          :aria-describedby="describedBy('quantity')"
-          @input="onInput('quantity')"
-          @blur="onBlur('quantity')"
-        />
-        <p v-if="visibleErrors.quantity" id="quantity-error" class="field__error">
-          {{ visibleErrors.quantity }}
-        </p>
-      </div>
-
-      <div class="field">
-        <label for="dueDate">Due Date</label>
-        <input
-          id="dueDate"
-          ref="dueDateInput"
-          v-model="values.dueDate"
-          type="date"
-          name="dueDate"
-          :min="todayUtcIsoDate()"
-          required
-          :aria-invalid="visibleErrors.dueDate ? 'true' : undefined"
-          :aria-describedby="describedBy('dueDate', 'dueDate-hint')"
-          @input="onInput('dueDate')"
-          @blur="onBlur('dueDate')"
-        />
-        <p id="dueDate-hint" class="field__hint">Today or later.</p>
-        <p v-if="visibleErrors.dueDate" id="dueDate-error" class="field__error">
-          {{ visibleErrors.dueDate }}
-        </p>
-      </div>
-
-      <p v-if="formError" class="notice notice--error order-form__error" role="alert">
-        {{ formError }}
-      </p>
-
+  <section
+    ref="section"
+    class="card order-form"
+    :class="{ 'is-expanded': expanded }"
+    aria-labelledby="new-order-heading"
+  >
+    <h2 id="new-order-heading">
+      <!-- Wide screens show the plain title; small screens show the toggle. -->
+      <span class="order-form__title">New order</span>
       <button
-        type="submit"
-        class="button"
-        :aria-disabled="store.isCreating"
-        :aria-label="store.isCreating ? 'Creating order' : undefined"
+        type="button"
+        class="order-form__toggle"
+        aria-controls="new-order-body"
+        :aria-expanded="expanded"
+        @click="toggle"
       >
-        {{ store.isCreating ? 'Creating…' : 'Create order' }}
+        <AppIcon :name="expanded ? 'close' : 'plus'" />
+        New order
       </button>
-    </form>
+    </h2>
+
+    <div id="new-order-body" class="order-form__body">
+      <p class="order-form__intro">All fields are required.</p>
+
+      <form novalidate @submit.prevent="submit">
+        <div class="field">
+          <label for="productName">Product Name</label>
+          <input
+            id="productName"
+            ref="productNameInput"
+            v-model="values.productName"
+            type="text"
+            name="productName"
+            autocomplete="off"
+            required
+            :aria-invalid="visibleErrors.productName ? 'true' : undefined"
+            :aria-describedby="describedBy('productName')"
+            @input="onInput('productName')"
+            @blur="onBlur('productName')"
+          />
+          <p v-if="visibleErrors.productName" id="productName-error" class="field__error">
+            {{ visibleErrors.productName }}
+          </p>
+        </div>
+
+        <div class="field">
+          <label for="quantity">Quantity</label>
+          <input
+            id="quantity"
+            ref="quantityInput"
+            v-model.number="values.quantity"
+            type="number"
+            name="quantity"
+            inputmode="numeric"
+            min="1"
+            step="1"
+            required
+            :aria-invalid="visibleErrors.quantity ? 'true' : undefined"
+            :aria-describedby="describedBy('quantity')"
+            @input="onInput('quantity')"
+            @blur="onBlur('quantity')"
+          />
+          <p v-if="visibleErrors.quantity" id="quantity-error" class="field__error">
+            {{ visibleErrors.quantity }}
+          </p>
+        </div>
+
+        <div class="field">
+          <label for="dueDate">Due Date</label>
+          <input
+            id="dueDate"
+            ref="dueDateInput"
+            v-model="values.dueDate"
+            type="date"
+            name="dueDate"
+            :min="todayUtcIsoDate()"
+            required
+            :aria-invalid="visibleErrors.dueDate ? 'true' : undefined"
+            :aria-describedby="describedBy('dueDate', 'dueDate-hint')"
+            @input="onInput('dueDate')"
+            @blur="onBlur('dueDate')"
+          />
+          <p id="dueDate-hint" class="field__hint">Today or later.</p>
+          <p v-if="visibleErrors.dueDate" id="dueDate-error" class="field__error">
+            {{ visibleErrors.dueDate }}
+          </p>
+        </div>
+
+        <p v-if="formError" class="notice notice--error order-form__error" role="alert">
+          {{ formError }}
+        </p>
+
+        <button
+          type="submit"
+          class="button"
+          :aria-disabled="store.isCreating"
+          :aria-label="store.isCreating ? 'Creating order' : undefined"
+        >
+          {{ store.isCreating ? 'Creating…' : 'Create order' }}
+        </button>
+      </form>
+    </div>
   </section>
 </template>
 
@@ -267,6 +308,49 @@ input[aria-invalid='true'] {
 
 .order-form .button {
   width: 100%;
+}
+
+.order-form__toggle {
+  display: none;
+}
+
+/* Small screens: collapsed behind a full-width toggle until tapped. */
+@media (max-width: 640px) {
+  .order-form h2 {
+    margin: 0;
+  }
+
+  .order-form__title {
+    display: none;
+  }
+
+  .order-form__toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0;
+    border: none;
+    font: inherit;
+    font-weight: 700;
+    color: var(--color-primary);
+    background: none;
+    cursor: pointer;
+  }
+
+  .order-form:not(.is-expanded) .order-form__body {
+    display: none;
+  }
+
+  .order-form__body {
+    margin-top: 0.75rem;
+  }
+
+  .order-form .button,
+  input {
+    min-height: 2.75rem;
+  }
 }
 
 /* Wide card: name, quantity, due date and the button on one line. */

@@ -172,21 +172,21 @@ function goToPage(target: number): void {
           </thead>
           <tbody role="rowgroup">
             <tr v-for="order in store.orders" :key="order.id" role="row">
-              <td role="cell" data-label="Order ID">#{{ order.id }}</td>
-              <td role="cell" data-label="Product Name" class="product">
+              <td role="cell" class="cell-id">#{{ order.id }}</td>
+              <td role="cell" class="product">
                 {{ order.productName }}
               </td>
-              <td role="cell" data-label="Quantity" class="numeric">
+              <td role="cell" class="numeric cell-qty">
                 {{ quantityFormat.format(order.quantity) }}
               </td>
-              <td role="cell" data-label="Status"><StatusBadge :status="order.status" /></td>
-              <td role="cell" data-label="Priority">
+              <td role="cell" class="cell-status"><StatusBadge :status="order.status" /></td>
+              <td role="cell" class="cell-priority">
                 <PriorityBadge :label="order.priorityLabel" :score="order.priorityScore" />
               </td>
-              <td role="cell" data-label="Due Date">
+              <td role="cell" class="cell-due">
                 <time :datetime="order.dueDate">{{ formatDate(order.dueDate) }}</time>
               </td>
-              <td role="cell" data-label="Action">
+              <td role="cell" class="cell-action">
                 <button
                   v-if="NEXT_STEP[order.status]"
                   type="button"
@@ -364,7 +364,14 @@ time {
   border-top: 1px solid var(--color-border);
 }
 
-/* Small screens: each row becomes a card with its own labels. */
+/*
+ * Small screens: each row becomes a compact card. The cells keep their table
+ * roles, so screen readers still hear each column's header; only the layout
+ * changes:
+ *   Product name                     #id
+ *   [Status] [Priority]
+ *   Qty 750 · Due 15 Dec 2026     [Start]
+ */
 @media (max-width: 640px) {
   /* The rows become the cards, so the section itself loses its card look. */
   .orders {
@@ -374,9 +381,45 @@ time {
     box-shadow: none;
   }
 
-  .orders__header,
+  /* Heading and count on one line, the two dropdowns side by side below. */
+  .orders__header {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem 0.75rem;
+    padding: 0 0 0.75rem;
+  }
+
+  .orders__count {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+    margin: 0;
+  }
+
+  .orders__filter {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .orders__filter label {
+    font-size: 0.75rem;
+    color: var(--color-muted);
+  }
+
+  .orders__filter select {
+    width: 100%;
+    min-height: 2.75rem;
+  }
+
   .pager {
     padding-inline: 0;
+    border-top: none;
+  }
+
+  .pager .button {
+    min-height: 2.75rem;
   }
 
   .orders > .notice,
@@ -384,17 +427,9 @@ time {
     margin-inline: 0;
   }
 
-  .pager {
-    border-top: none;
-  }
-
   .table-wrap {
     overflow: visible;
     border: none;
-  }
-
-  tbody tr:hover {
-    background: var(--color-surface);
   }
 
   thead {
@@ -406,45 +441,111 @@ time {
   }
 
   .orders-table,
-  tbody,
-  tr,
-  td {
+  tbody {
     display: block;
   }
 
   tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
     margin-bottom: 0.75rem;
-    padding: 0.5rem 1rem;
+    padding: 0.875rem 1rem;
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
     background: var(--color-surface);
     box-shadow: var(--shadow-card);
   }
 
+  tbody tr:hover {
+    background: var(--color-surface);
+  }
+
   td,
   tbody tr:last-child td {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.5rem 0;
-    border-bottom: 1px solid var(--color-border);
+    display: block;
+    padding: 0;
+    border: none;
+    text-align: left;
+  }
+
+  /*
+   * Line breaks are forced rather than left to chance: the product name's
+   * width leaves room only for the id, and an empty full-width item (::after)
+   * ends the badge line.
+   */
+
+  /* Line 1: product name, with the id small and grey at the right. */
+  .product {
+    flex: 1 1 calc(100% - 4rem);
+    order: 1;
+    min-width: 0;
+    font-weight: 700;
+  }
+
+  .cell-id {
+    order: 2;
+    font-size: 0.8125rem;
+    color: var(--color-muted);
+  }
+
+  .cell-id {
+    flex: 0 0 auto;
     text-align: right;
   }
 
-  td:last-child,
-  tbody tr:last-child td:last-child {
-    border-bottom: none;
+  /* Line 2: the badges. */
+  .cell-status {
+    order: 3;
   }
 
-  td::before {
-    /* The header cell already names it for screen readers: show it, don't read it twice. */
-    content: attr(data-label);
-    content: attr(data-label) / '';
-    flex-shrink: 0;
-    font-weight: 600;
+  .cell-priority {
+    order: 4;
+  }
+
+  tr::after {
+    content: '';
+    flex-basis: 100%;
+    order: 5;
+    height: 0;
+    margin-top: -0.5rem; /* cancel the extra row gap this empty line adds */
+  }
+
+  /* Line 3: "Qty 750 · Due 15 Dec 2026", with the action at the right. */
+  .cell-qty,
+  .cell-due {
+    font-size: 0.875rem;
     color: var(--color-muted);
-    text-align: left;
+  }
+
+  .cell-qty {
+    order: 6;
+  }
+
+  .cell-due {
+    order: 7;
+  }
+
+  /* Visible words only: screen readers already hear each cell's column header. */
+  .cell-qty::before {
+    content: 'Qty ';
+    content: 'Qty ' / '';
+  }
+
+  .cell-due::before {
+    content: '· Due ';
+    content: '· Due ' / '';
+  }
+
+  .cell-action {
+    order: 8;
+    margin-left: auto;
+  }
+
+  .cell-action .button {
+    min-width: 6.5rem;
+    min-height: 2.75rem;
   }
 }
 </style>
