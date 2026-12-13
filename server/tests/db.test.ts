@@ -47,4 +47,25 @@ describe('database', () => {
     expect(count()).toBe(10);
     expect(db.prepare('SELECT MIN(id) FROM orders').pluck().get()).toBe(1);
   });
+
+  it('dates the sample orders relative to the day it runs, with overdue, due-today and upcoming orders', () => {
+    // Any day works: the mix is the same whenever the seed runs.
+    for (const now of [NOW, new Date('2031-02-27T23:59:00.000Z')]) {
+      const db = openDatabase(':memory:');
+      seed(db, now);
+      const today = now.toISOString().slice(0, 10);
+      const open = (where: string) =>
+        db
+          .prepare(`SELECT COUNT(*) FROM orders WHERE status != 'Completed' AND ${where}`)
+          .pluck()
+          .get(today);
+
+      expect(open('due_date < ?')).toBe(2); // overdue
+      expect(open('due_date = ?')).toBe(1); // due today
+      expect(open('due_date > ?')).toBe(5); // upcoming
+      expect(
+        db.prepare("SELECT COUNT(*) FROM orders WHERE status = 'Completed'").pluck().get(),
+      ).toBe(2);
+    }
+  });
 });

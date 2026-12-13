@@ -11,14 +11,19 @@ interface SampleOrder {
   dueInDays: number;
 }
 
+/**
+ * A realistic mix whenever the seed runs: finished work in the past, two open
+ * orders already overdue (one started, one not), one due today, and the rest
+ * spread over the next month.
+ */
 const SAMPLE_ORDERS: readonly SampleOrder[] = [
   { productName: 'Aluminium Housing A-200', quantity: 500, status: 'Completed', dueInDays: -12 },
   { productName: 'Steel Bracket SB-14', quantity: 1200, status: 'Completed', dueInDays: -5 },
-  { productName: 'Hydraulic Valve HV-3', quantity: 80, status: 'In Progress', dueInDays: -1 },
-  { productName: 'Gearbox Assembly G-90', quantity: 40, status: 'In Progress', dueInDays: 2 },
-  { productName: 'PCB Controller Board v2', quantity: 300, status: 'In Progress', dueInDays: 4 },
+  { productName: 'Drive Shaft DS-7', quantity: 150, status: 'Pending', dueInDays: -3 },
+  { productName: 'Hydraulic Valve HV-3', quantity: 80, status: 'In Progress', dueInDays: -2 },
+  { productName: 'Gearbox Assembly G-90', quantity: 40, status: 'In Progress', dueInDays: 0 },
+  { productName: 'PCB Controller Board v2', quantity: 300, status: 'In Progress', dueInDays: 3 },
   { productName: 'Rubber Gasket RG-50', quantity: 5000, status: 'Pending', dueInDays: 6 },
-  { productName: 'Drive Shaft DS-7', quantity: 150, status: 'Pending', dueInDays: 9 },
   { productName: 'Sensor Module SM-1', quantity: 750, status: 'Pending', dueInDays: 14 },
   { productName: 'Copper Wiring Harness', quantity: 220, status: 'Pending', dueInDays: 21 },
   { productName: 'Injection Mould IM-12', quantity: 10, status: 'Pending', dueInDays: 30 },
