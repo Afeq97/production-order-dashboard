@@ -1,5 +1,11 @@
 import { z } from 'zod';
 
+/**
+ * The JWT_SECRET in the committed .env.example. Public, so the server warns
+ * when it is used: fine for a demo, never for real data.
+ */
+export const EXAMPLE_JWT_SECRET = 'example-only-replace-me-with-a-long-random-secret';
+
 /** Treats `VAR=` (set but empty) as not set, so defaults apply. */
 const optional = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema.optional());

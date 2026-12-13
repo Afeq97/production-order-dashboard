@@ -1,11 +1,17 @@
 import 'dotenv/config';
 import { createApp } from './app.js';
 import { ensureDemoUser } from './auth/demoUser.js';
-import { loadConfig } from './config.js';
+import { EXAMPLE_JWT_SECRET, loadConfig } from './config.js';
 import { openDatabase } from './db/connection.js';
 import { seedIfEmpty } from './db/seed.js';
 
 const config = loadConfig();
+if (config.auth.jwtSecret === EXAMPLE_JWT_SECRET) {
+  console.warn(
+    'WARNING: JWT_SECRET is the public example value from .env.example. Fine for a demo; ' +
+      'set your own secret before using real data, or anyone could create valid login tokens.',
+  );
+}
 const db = openDatabase(config.databasePath);
 
 if (config.demoUser) {

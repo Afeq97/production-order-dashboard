@@ -46,7 +46,7 @@ The domain is kept small on purpose. The effort goes into what makes it easy to 
 ### Prerequisites
 
 - **Node.js 22 or newer** (developed on Node 24) and npm 10 or newer. better-sqlite3 13 requires Node 22.
-- For the Docker option: Docker with Compose v2.
+- For the Docker option: Docker with Compose 2.24 or newer (for optional settings files).
 
 ### Run locally
 
@@ -88,9 +88,9 @@ The server reads its settings from `server/.env` and refuses to start if one is 
 
 ### Run with Docker
 
+Nothing to set up first: on a fresh clone this works as it is.
+
 ```bash
-cp server/.env.example server/.env                   # once, if you haven't already
-                                                     # (PowerShell: Copy-Item server/.env.example server/.env)
 docker compose up --build                            # http://localhost:8080, demo / demo-password
 docker compose exec server node dist/db/seed.cli.js  # optional: replace all orders with fresh sample data
 docker compose down                                  # stop (data is kept; add -v to delete it)
@@ -98,10 +98,14 @@ docker compose down                                  # stop (data is kept; add -
 
 Compose runs two containers:
 
-- **`server`:** the compiled API. It runs as a non-root user, stores its data in SQLite on the `orders-data` volume, and has a health check. It reads `server/.env` at run time (`env_file`); the file is never copied into the image.
+- **`server`:** the compiled API. It runs as a non-root user, stores its data in SQLite on the `orders-data` volume, and has a health check.
 - **`client`:** the built Vue app, served by nginx. nginx also forwards `/api` to `server`, as the Vite proxy does in development, and adds security headers to every response. The client starts only once the server reports healthy.
 
-On the first start the volume is empty, so the server loads the sample orders (see above). Later starts and rebuilds keep whatever is on the volume.
+**Settings.** The server reads the committed `server/.env.example` as its demo defaults, then `server/.env` if you've created one; values in `server/.env` win. Both are read when the container starts and are never copied into the image. To change the demo login or anything else, copy the example (`cp server/.env.example server/.env`, or `Copy-Item` in PowerShell) and edit the copy.
+
+> **The default `JWT_SECRET` is public**, since it's in the repository: anyone who has it could create valid login tokens. That's fine for a local demo, and the server logs a warning while it's in use. Set your own in `server/.env` before putting real data in it.
+
+On the first start the volume is empty, so the server loads the sample orders (see above). Later starts and rebuilds keep whatever is on the volume. Port 8080 already taken? `CLIENT_PORT=8081 docker compose up --build`.
 
 ### Scripts (from the repository root)
 

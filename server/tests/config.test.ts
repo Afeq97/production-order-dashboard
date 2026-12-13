@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { parse } from 'dotenv';
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from '../src/config.js';
+import { EXAMPLE_JWT_SECRET, loadConfig } from '../src/config.js';
 
 const SECRET = 'x'.repeat(32);
 
@@ -31,6 +33,16 @@ describe('loadConfig', () => {
       demoUser: { username: 'demo', password: 'demo-password' },
       seedSampleData: false,
     });
+  });
+
+  it('accepts .env.example as it is, since Docker uses it as the demo defaults', () => {
+    const example = parse(readFileSync(new URL('../.env.example', import.meta.url)));
+
+    const config = loadConfig(example);
+
+    expect(example.JWT_SECRET).toBe(EXAMPLE_JWT_SECRET); // so the server can warn about it
+    expect(config.demoUser).toEqual({ username: 'demo', password: 'demo-password' });
+    expect(config.seedSampleData).toBe(true);
   });
 
   it.each([

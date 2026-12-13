@@ -1,6 +1,6 @@
-# Runs the whole app: open http://localhost:8080
-#   cp server/.env.example server/.env   # once: JWT secret and demo login
+# Runs the whole app: open http://localhost:8080 and log in as demo / demo-password
 #   docker compose up --build
+# Works on a fresh clone: no .env needed. Needs Docker Compose 2.24 or newer.
 # Load sample data (replaces all orders):
 #   docker compose exec server node dist/db/seed.cli.js
 
@@ -9,9 +9,14 @@ services:
     build:
       context: .
       dockerfile: server/Dockerfile
-    # JWT_SECRET, TOKEN_TTL_MINUTES and the demo login. Read at run time, never
-    # copied into the image. The values below win over the file's.
-    env_file: server/.env
+    # Settings (JWT secret, token lifetime, demo login, sample data), read at run
+    # time and never copied into the image. First the committed demo defaults,
+    # then server/.env if you created one: its values win. The `environment`
+    # values below win over both.
+    env_file:
+      - path: server/.env.example
+      - path: server/.env
+        required: false
     environment:
       PORT: 3000
       DATABASE_PATH: /data/orders.db
@@ -24,7 +29,7 @@ services:
       context: .
       dockerfile: client/Dockerfile
     ports:
-      - '8080:80'
+      - '${CLIENT_PORT:-8080}:80'
     depends_on:
       server:
         condition: service_healthy
