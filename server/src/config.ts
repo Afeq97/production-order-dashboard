@@ -20,6 +20,9 @@ const envSchema = z
     ),
     DEMO_USERNAME: optional(z.string().trim().min(1).max(100)),
     DEMO_PASSWORD: optional(z.string().min(8).max(72)),
+    SEED_SAMPLE_DATA: optional(
+      z.enum(['true', 'false'], { error: 'SEED_SAMPLE_DATA must be true or false' }),
+    ),
   })
   .refine((env) => (env.DEMO_USERNAME === undefined) === (env.DEMO_PASSWORD === undefined), {
     error: 'Set both DEMO_USERNAME and DEMO_PASSWORD, or neither',
@@ -32,6 +35,8 @@ export interface Config {
   auth: { jwtSecret: string; tokenTtlSeconds: number };
   /** The demo login to create on start, if `.env` sets one. */
   demoUser?: { username: string; password: string };
+  /** Load the sample orders on start when there are no orders yet. */
+  seedSampleData: boolean;
 }
 
 /** Reads and checks the environment. Throws one error listing every problem. */
@@ -47,6 +52,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: e.PORT ?? 3000,
     databasePath: e.DATABASE_PATH ?? './data/orders.db',
     auth: { jwtSecret: e.JWT_SECRET, tokenTtlSeconds: (e.TOKEN_TTL_MINUTES ?? 60) * 60 },
+    seedSampleData: e.SEED_SAMPLE_DATA !== 'false',
     ...(e.DEMO_USERNAME && e.DEMO_PASSWORD
       ? { demoUser: { username: e.DEMO_USERNAME, password: e.DEMO_PASSWORD } }
       : {}),

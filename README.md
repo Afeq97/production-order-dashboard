@@ -53,7 +53,6 @@ The domain is kept small on purpose. The effort goes into what makes it easy to 
 ```bash
 npm ci                                  # install all workspaces
 cp server/.env.example server/.env      # JWT secret and demo login (required)
-npm run seed                            # optional: load 10 sample orders (replaces existing orders)
 npm run dev                             # API on http://localhost:3000, client on http://localhost:5173
 ```
 
@@ -69,7 +68,9 @@ Open **http://localhost:5173** and log in with the demo user:
 | -------- | --------------- |
 | `demo`   | `demo-password` |
 
-These come from `server/.env`. The server creates the user on start, or updates its password if you change it there. In development, Vite forwards `/api` and `/health` to the API, so the browser only ever talks to one origin.
+These come from `server/.env`. The server creates the user on start, or updates its password if you change it there.
+
+**Sample data loads itself.** On start, if there are no orders at all, the server adds 10 sample orders with due dates relative to today: two completed, two overdue, one due today and five upcoming. If any order exists, even one, it adds nothing, so your data is never overwritten. To start empty instead, set `SEED_SAMPLE_DATA=false`. To throw away all orders and reload the samples on purpose, run `npm run seed`. In development, Vite forwards `/api` and `/health` to the API, so the browser only ever talks to one origin.
 
 The server reads its settings from `server/.env` and refuses to start if one is invalid, naming each problem:
 
@@ -81,6 +82,7 @@ The server reads its settings from `server/.env` and refuses to start if one is 
 | `DEMO_PASSWORD`     | (none)             | At least 8 characters. Only its bcrypt hash is stored.                                                                          |
 | `PORT`              | `3000`             | API port                                                                                                                        |
 | `DATABASE_PATH`     | `./data/orders.db` | SQLite file, relative to `server/`. Created on first start.                                                                     |
+| `SEED_SAMPLE_DATA`  | `true`             | Add the 10 sample orders on start when there are no orders. Never touches existing orders. `false` for a real deployment.       |
 
 > **Why there's a `.npmrc` with `ignore-scripts=true`:** better-sqlite3 includes build files, so by default npm tries to compile it from C++ source. That fails on machines without a C++ toolchain, which most don't have. The package already ships prebuilt binaries for Windows, macOS and Linux, so the project skips install scripts. `npm run …` and `npm test` work as normal.
 
@@ -90,7 +92,7 @@ The server reads its settings from `server/.env` and refuses to start if one is 
 cp server/.env.example server/.env                   # once, if you haven't already
                                                      # (PowerShell: Copy-Item server/.env.example server/.env)
 docker compose up --build                            # http://localhost:8080, demo / demo-password
-docker compose exec server node dist/db/seed.cli.js  # optional: sample data
+docker compose exec server node dist/db/seed.cli.js  # optional: replace all orders with fresh sample data
 docker compose down                                  # stop (data is kept; add -v to delete it)
 ```
 
@@ -99,12 +101,14 @@ Compose runs two containers:
 - **`server`:** the compiled API. It runs as a non-root user, stores its data in SQLite on the `orders-data` volume, and has a health check. It reads `server/.env` at run time (`env_file`); the file is never copied into the image.
 - **`client`:** the built Vue app, served by nginx. nginx also forwards `/api` to `server`, as the Vite proxy does in development, and adds security headers to every response. The client starts only once the server reports healthy.
 
+On the first start the volume is empty, so the server loads the sample orders (see above). Later starts and rebuilds keep whatever is on the volume.
+
 ### Scripts (from the repository root)
 
 | Command             | What it does                                                         |
 | ------------------- | -------------------------------------------------------------------- |
 | `npm run dev`       | API (auto-restarts on changes) and Vite dev server together          |
-| `npm run seed`      | Replace all orders with 10 sample orders                             |
+| `npm run seed`      | Delete all orders and reload the 10 sample orders                    |
 | `npm test`          | All server and client tests                                          |
 | `npm run typecheck` | Strict TypeScript check of both workspaces                           |
 | `npm run lint`      | ESLint, plus a Prettier formatting check                             |
@@ -435,7 +439,7 @@ Every test sets up its own data, so none depends on another: each API test gets 
 | **API (Supertest)**         | Every endpoint through the real Express app and a real database: 201 on create (with trimming); each validation rule giving 400; malformed JSON; listing, sorting, filtering and paging, alone and together; every allowed transition, the 409 cases, a repeated status giving 200; 404s; a 500 that leaks no detail.                                               |
 | **Priority score (unit)**   | Due today, overdue, very large quantities (up to `Number.MAX_SAFE_INTEGER`), Completed orders, the label thresholds, the documented examples, the score rising with each input, and always a whole number from 0 to 100.                                                                                                                                            |
 | **Business rules (unit)**   | All 9 from→to status pairs checked against the workflow, and the protection against two requests changing the same order at once.                                                                                                                                                                                                                                   |
-| **Database**                | Migrations create the indexes and can be run again safely; SQLite's query plan (`EXPLAIN QUERY PLAN`) confirms the filtered list uses the status index; the seed can be run repeatedly.                                                                                                                                                                             |
+| **Database**                | Migrations create the indexes and can be run again safely; SQLite's query plan (`EXPLAIN QUERY PLAN`) confirms the filtered list uses the status index; the seed can be run repeatedly; seeding on start fills only an empty table and never changes existing orders.                                                                                               |
 | **Client (Vue Test Utils)** | The table renders the right rows, columns and next-step buttons; the form flags quantity 0 and sends nothing; the app's loading, empty and error-with-retry states; login, the Bearer header on orders requests, a wrong password, logout, and logging out on a 401; filtering and paging through the real store against a fake API; the UTC date rule.             |
 
 Approach:

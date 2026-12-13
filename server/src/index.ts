@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { ensureDemoUser } from './auth/demoUser.js';
 import { loadConfig } from './config.js';
 import { openDatabase } from './db/connection.js';
+import { seedIfEmpty } from './db/seed.js';
 
 const config = loadConfig();
 const db = openDatabase(config.databasePath);
@@ -12,6 +13,15 @@ if (config.demoUser) {
   console.log(`Demo user "${config.demoUser.username}": ${result}`);
 } else {
   console.log('DEMO_USERNAME/DEMO_PASSWORD not set: no demo user created');
+}
+
+if (config.seedSampleData) {
+  const added = seedIfEmpty(db);
+  console.log(
+    added > 0
+      ? `No orders yet: added ${added} sample orders`
+      : 'Orders already exist: sample data not added',
+  );
 }
 
 const app = createApp({ db, auth: config.auth });

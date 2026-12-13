@@ -9,6 +9,7 @@ describe('loadConfig', () => {
       port: 3000,
       databasePath: './data/orders.db',
       auth: { jwtSecret: SECRET, tokenTtlSeconds: 3600 },
+      seedSampleData: true,
     });
   });
 
@@ -20,6 +21,7 @@ describe('loadConfig', () => {
       TOKEN_TTL_MINUTES: '15',
       DEMO_USERNAME: 'demo',
       DEMO_PASSWORD: 'demo-password',
+      SEED_SAMPLE_DATA: 'false',
     });
 
     expect(config).toEqual({
@@ -27,6 +29,7 @@ describe('loadConfig', () => {
       databasePath: '/data/x.db',
       auth: { jwtSecret: SECRET, tokenTtlSeconds: 900 },
       demoUser: { username: 'demo', password: 'demo-password' },
+      seedSampleData: false,
     });
   });
 
@@ -34,6 +37,11 @@ describe('loadConfig', () => {
     ['a missing JWT_SECRET', {}, /JWT_SECRET is required/],
     ['a short JWT_SECRET', { JWT_SECRET: 'too-short' }, /at least 32 characters/],
     ['an invalid PORT', { JWT_SECRET: SECRET, PORT: '99999' }, /PORT/],
+    [
+      'a SEED_SAMPLE_DATA that is not true or false',
+      { JWT_SECRET: SECRET, SEED_SAMPLE_DATA: 'yes' },
+      /SEED_SAMPLE_DATA must be true or false/,
+    ],
     [
       'a demo username without a password',
       { JWT_SECRET: SECRET, DEMO_USERNAME: 'demo' },

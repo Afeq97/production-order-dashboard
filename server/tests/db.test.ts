@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../src/db/connection.js';
 import { migrate } from '../src/db/migrations.js';
-import { seed } from '../src/db/seed.js';
+import { seed, seedIfEmpty } from '../src/db/seed.js';
 import { NOW } from './helpers.js';
 
 describe('database', () => {
@@ -46,6 +46,28 @@ describe('database', () => {
 
     expect(count()).toBe(10);
     expect(db.prepare('SELECT MIN(id) FROM orders').pluck().get()).toBe(1);
+  });
+
+  it('seeds an empty database on start, but never adds to or changes existing orders', () => {
+    const db = openDatabase(':memory:');
+    const orders = () => db.prepare('SELECT id, product_name FROM orders ORDER BY id').all();
+
+    expect(seedIfEmpty(db, NOW)).toBe(10);
+    expect(orders()).toHaveLength(10);
+
+    // A restart: orders exist, so nothing is added.
+    expect(seedIfEmpty(db, NOW)).toBe(0);
+    expect(orders()).toHaveLength(10);
+
+    // Real data, even a single order, is left exactly as it is.
+    db.prepare('DELETE FROM orders').run();
+    db.prepare(
+      `INSERT INTO orders (product_name, quantity, status, due_date, created_at, updated_at)
+       VALUES ('My real order', 1, 'Pending', '2026-07-01', ?, ?)`,
+    ).run(NOW.toISOString(), NOW.toISOString());
+    const before = orders();
+    expect(seedIfEmpty(db, NOW)).toBe(0);
+    expect(orders()).toEqual(before);
   });
 
   it('dates the sample orders relative to the day it runs, with overdue, due-today and upcoming orders', () => {

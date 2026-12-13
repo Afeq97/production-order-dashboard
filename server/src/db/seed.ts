@@ -29,23 +29,45 @@ const SAMPLE_ORDERS: readonly SampleOrder[] = [
   { productName: 'Injection Mould IM-12', quantity: 10, status: 'Pending', dueInDays: 30 },
 ];
 
-/** Replaces every order with the sample set. Destructive by design. */
-export function seed(db: Db, now: Date = new Date()): number {
+function insertSamples(db: Db, now: Date): void {
   const repository = new OrderRepository(db);
   const timestamp = now.toISOString();
+  for (const { dueInDays, ...order } of SAMPLE_ORDERS) {
+    repository.insert({
+      ...order,
+      dueDate: toIsoDate(addDays(now, dueInDays)),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+  }
+}
 
+/** Replaces every order with the sample set. Destructive by design (`npm run seed`). */
+export function seed(db: Db, now: Date = new Date()): number {
   db.transaction(() => {
     db.prepare('DELETE FROM orders').run();
     db.prepare("DELETE FROM sqlite_sequence WHERE name = 'orders'").run();
-    for (const { dueInDays, ...order } of SAMPLE_ORDERS) {
-      repository.insert({
-        ...order,
-        dueDate: toIsoDate(addDays(now, dueInDays)),
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      });
-    }
+    insertSamples(db, now);
   })();
 
   return SAMPLE_ORDERS.length;
+}
+
+/**
+ * Adds the sample orders only if there are no orders at all, so a fresh
+ * install has something to show and existing data is never touched. Returns
+ * how many orders it added (0 when the table already had any).
+ *
+ * The check and the inserts share one IMMEDIATE transaction, which takes the
+ * write lock first: two servers starting at once can't both see an empty table.
+ */
+export function seedIfEmpty(db: Db, now: Date = new Date()): number {
+  return db
+    .transaction(() => {
+      const hasOrders = db.prepare('SELECT 1 FROM orders LIMIT 1').pluck().get() !== undefined;
+      if (hasOrders) return 0;
+      insertSamples(db, now);
+      return SAMPLE_ORDERS.length;
+    })
+    .immediate();
 }
