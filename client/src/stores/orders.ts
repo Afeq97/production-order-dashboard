@@ -15,6 +15,8 @@ import { useAuthStore } from './auth';
 export const PAGE_SIZE = 20;
 /** The API's largest page, used when counting overdue orders. */
 const COUNT_PAGE_SIZE = 100;
+/** How many orders the dashboard's "Needs attention" list shows. */
+export const TOP_PRIORITY_COUNT = 5;
 
 /** Headline numbers for the summary cards. */
 export interface OrderSummary {
@@ -54,6 +56,8 @@ export const useOrdersStore = defineStore('orders', () => {
   const notice = ref('');
 
   const summary = ref<OrderSummary | null>(null);
+  /** Open orders with the highest priority score, for the dashboard. Null until loaded. */
+  const topPriority = ref<Order[] | null>(null);
   const summaryError = ref(false);
 
   const isEmpty = computed(() => hasLoaded.value && orders.value.length === 0);
@@ -137,11 +141,12 @@ export const useOrdersStore = defineStore('orders', () => {
     const requestId = ++latestSummaryRequest;
     const today = todayUtcIsoDate();
     try {
-      const [all, pending, inProgress] = await withAuth((token) =>
+      const [all, pending, inProgress, byPriority] = await withAuth((token) =>
         Promise.all([
           ordersApi.list({ page: 1, pageSize: 1 }, token),
           countOpen('Pending', token, today),
           countOpen('In Progress', token, today),
+          ordersApi.list({ page: 1, pageSize: TOP_PRIORITY_COUNT, sort: 'priority' }, token),
         ]),
       );
       if (requestId !== latestSummaryRequest) return;
@@ -151,6 +156,8 @@ export const useOrdersStore = defineStore('orders', () => {
         inProgress: inProgress.total,
         overdue: pending.overdue + inProgress.overdue,
       };
+      // Completed orders score 0, so they only appear when fewer than five are open.
+      topPriority.value = byPriority.data.filter((o) => o.status !== 'Completed');
       summaryError.value = false;
     } catch {
       if (requestId === latestSummaryRequest) summaryError.value = true;
@@ -220,6 +227,7 @@ export const useOrdersStore = defineStore('orders', () => {
     latestListRequest++; // drop any response still in flight
     latestSummaryRequest++;
     summary.value = null;
+    topPriority.value = null;
     summaryError.value = false;
     orders.value = [];
     pagination.value = { page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 0 };
@@ -256,6 +264,7 @@ export const useOrdersStore = defineStore('orders', () => {
     isEmpty,
     summary,
     summaryError,
+    topPriority,
     fetchOrders,
     fetchSummary,
     setStatusFilter,

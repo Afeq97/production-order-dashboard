@@ -3,7 +3,7 @@ import { createPinia } from 'pinia';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App.vue';
 import type { Order, OrderStatus } from '../src/domain/order';
-import { signIn } from './session';
+import { clearView, signIn } from './session';
 
 let nextId = 1;
 function makeOrder(status: OrderStatus, dueDate: string): Order {
@@ -47,7 +47,10 @@ function stubOrdersApi(orders: Order[]) {
 }
 
 enableAutoUnmount(afterEach);
-afterEach(() => sessionStorage.clear());
+afterEach(() => {
+  sessionStorage.clear();
+  clearView();
+});
 function mountApp() {
   signIn('Ada Lovelace');
   return mount(App, { global: { plugins: [createPinia()] }, attachTo: document.body });
@@ -99,7 +102,7 @@ describe('dashboard summary cards', () => {
 });
 
 describe('app shell', () => {
-  it('shows the user as initials and name, and "New order" jumps to the form', async () => {
+  it('shows the user as initials and name, and "New order" opens the form', async () => {
     stubOrdersApi([]);
     const wrapper = mountApp();
     await flushPromises();
@@ -109,6 +112,9 @@ describe('app shell', () => {
 
     const newOrder = wrapper.findAll('.topbar button').find((b) => b.text() === 'New order');
     await newOrder!.trigger('click');
+    await flushPromises();
+    // From the Dashboard it opens the Orders view, ready to type.
+    expect(wrapper.get('h1').text()).toBe('Production orders');
     expect(document.activeElement?.id).toBe('productName');
   });
 
@@ -129,18 +135,83 @@ describe('app shell', () => {
     expect(document.activeElement).toBe(button.element);
   });
 
-  it('marks Dashboard as the current page and moves focus to a section from the menu', async () => {
-    stubOrdersApi([]);
+  it('switches between the Dashboard and Orders tabs, and Back returns', async () => {
+    stubOrdersApi([makeOrder('Pending', '2999-01-01')]);
+    const wrapper = mountApp();
+    await flushPromises();
+    const tab = (name: string) => wrapper.findAll('#sidebar-nav a').find((a) => a.text() === name)!;
+
+    // Dashboard is the default: summary and "Needs attention", no table or form.
+    expect(wrapper.findAll('#sidebar-nav a').map((a) => a.text())).toEqual(['Dashboard', 'Orders']);
+    expect(tab('Dashboard').attributes('aria-current')).toBe('page');
+    expect(wrapper.get('h1').text()).toBe('Overview');
+    expect(wrapper.find('.summary').exists()).toBe(true);
+    expect(wrapper.find('table').exists()).toBe(false);
+
+    await tab('Orders').trigger('click');
+    await flushPromises();
+    expect(tab('Orders').attributes('aria-current')).toBe('page');
+    expect(tab('Dashboard').attributes('aria-current')).toBeUndefined();
+    expect(wrapper.get('h1').text()).toBe('Production orders');
+    expect(document.activeElement).toBe(wrapper.get('h1').element);
+    expect(wrapper.find('table').exists()).toBe(true);
+    expect(wrapper.find('#productName').exists()).toBe(true);
+    expect(wrapper.find('.summary').exists()).toBe(false);
+    expect(window.location.hash).toBe('#orders');
+
+    // The browser's Back button returns to the address the app opened on, with no hash.
+    history.replaceState(null, '', window.location.pathname);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await flushPromises();
+    expect(wrapper.get('h1').text()).toBe('Overview');
+  });
+});
+
+describe('needs attention', () => {
+  it('lists open orders by priority, and opens Orders sorted by priority', async () => {
+    const urgent = {
+      ...makeOrder('In Progress', '2020-01-01'),
+      priorityScore: 90,
+      priorityLabel: 'High' as const,
+    };
+    const later = {
+      ...makeOrder('Pending', '2999-01-01'),
+      priorityScore: 20,
+      priorityLabel: 'Low' as const,
+    };
+    const done = {
+      ...makeOrder('Completed', '2020-01-01'),
+      priorityScore: 0,
+      priorityLabel: 'Low' as const,
+    };
+    const fetchMock = vi.fn((url: string) => {
+      const data = url.includes('sort=priority') ? [urgent, later, done] : [];
+      const body = {
+        data,
+        pagination: { page: 1, pageSize: 5, total: data.length, totalPages: 1 },
+      };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
     const wrapper = mountApp();
     await flushPromises();
 
-    const links = wrapper.findAll('#sidebar-nav a');
-    expect(links.map((l) => l.text())).toEqual(['Dashboard', 'Orders', 'New order']);
-    expect(links[0]!.attributes('aria-current')).toBe('page');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/orders?page=1&pageSize=5&sort=priority',
+      expect.anything(),
+    );
+    const items = wrapper.findAll('.attention__item');
+    // Completed orders are left out.
+    expect(items.map((i) => i.get('.attention__name').text())).toEqual([
+      `#${urgent.id} ${urgent.productName}`,
+      `#${later.id} ${later.productName}`,
+    ]);
+    expect(items[0]!.text()).toContain('High priority, score 90');
 
-    await links[1]!.trigger('click');
-    expect(document.activeElement?.id).toBe('orders-heading');
-    await links[2]!.trigger('click');
-    expect(document.activeElement?.id).toBe('productName');
+    await wrapper.get('.attention button').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('h1').text()).toBe('Production orders');
+    expect((wrapper.get('#sort-by').element as HTMLSelectElement).value).toBe('priority');
   });
 });

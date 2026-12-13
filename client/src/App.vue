@@ -1,19 +1,57 @@
 <script setup lang="ts">
-import { computed, nextTick, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import AppBrand from './components/AppBrand.vue';
 import AppIcon from './components/AppIcon.vue';
 import AppSidebar from './components/AppSidebar.vue';
 import LoginForm from './components/LoginForm.vue';
+import NeedsAttention from './components/NeedsAttention.vue';
 import OrderForm from './components/OrderForm.vue';
 import OrderTable from './components/OrderTable.vue';
 import SummaryCards from './components/SummaryCards.vue';
 import { useAuthStore } from './stores/auth';
 import { useOrdersStore } from './stores/orders';
+import { viewFromHash, type View } from './views';
 
 const auth = useAuthStore();
 const store = useOrdersStore();
 const main = useTemplateRef<HTMLElement>('main');
+const title = useTemplateRef<HTMLHeadingElement>('title');
 const orderForm = useTemplateRef<InstanceType<typeof OrderForm>>('orderForm');
+
+const VIEW_TITLES: Record<View, { eyebrow: string; title: string }> = {
+  dashboard: { eyebrow: 'Dashboard', title: 'Overview' },
+  orders: { eyebrow: 'Orders', title: 'Production orders' },
+};
+
+const view = ref<View>(viewFromHash(window.location.hash) ?? 'dashboard');
+const heading = computed(() => VIEW_TITLES[view.value]);
+
+/**
+ * Shows a view and records it in the URL hash (so Back returns to the previous
+ * one). Focus moves to the new title, so keyboard and screen reader users
+ * start at the top of what just appeared.
+ */
+async function showView(next: View): Promise<void> {
+  if (window.location.hash !== `#${next}`) window.location.hash = next;
+  view.value = next;
+  await nextTick();
+  title.value?.focus();
+}
+
+/** Back/forward between #dashboard and #orders. Other hashes (#main) don't change the view. */
+function onHashChange(): void {
+  const next = viewFromHash(window.location.hash);
+  if (next && next !== view.value) void showView(next);
+}
+
+onMounted(() => window.addEventListener('hashchange', onHashChange));
+onBeforeUnmount(() => window.removeEventListener('hashchange', onHashChange));
+
+/** "+ New order": open the Orders view with the cursor in the form. */
+async function startNewOrder(): Promise<void> {
+  await showView('orders');
+  orderForm.value?.focus();
+}
 
 /** "demo" → "DE", "Ada Lovelace" → "AL". */
 const initials = computed(() => {
@@ -50,16 +88,6 @@ function focusTop(): void {
   main.value?.focus({ preventScroll: true });
   document.documentElement.scrollTop = 0;
 }
-
-function navigate(target: 'top' | 'orders' | 'new-order'): void {
-  if (target === 'new-order') {
-    orderForm.value?.focus();
-  } else if (target === 'orders') {
-    document.getElementById('orders-heading')?.focus();
-  } else {
-    focusTop();
-  }
-}
 </script>
 
 <template>
@@ -76,16 +104,16 @@ function navigate(target: 'top' | 'orders' | 'new-order'): void {
   </div>
 
   <div v-else class="shell">
-    <AppSidebar class="shell__sidebar" @navigate="navigate" />
+    <AppSidebar class="shell__sidebar" :current="view" @select="showView" />
 
     <main id="main" ref="main" class="shell__content" tabindex="-1">
       <header class="topbar">
         <div>
-          <p class="topbar__eyebrow">Dashboard</p>
-          <h1 class="topbar__title">Overview</h1>
+          <p class="topbar__eyebrow">{{ heading.eyebrow }}</p>
+          <h1 ref="title" class="topbar__title" tabindex="-1">{{ heading.title }}</h1>
         </div>
         <div class="topbar__actions">
-          <button type="button" class="button" @click="navigate('new-order')">
+          <button type="button" class="button" @click="startNewOrder">
             <AppIcon name="plus" />
             New order
           </button>
@@ -114,9 +142,14 @@ function navigate(target: 'top' | 'orders' | 'new-order'): void {
           {{ store.notice }}
         </p>
 
-        <SummaryCards />
-        <OrderForm ref="orderForm" />
-        <OrderTable />
+        <template v-if="view === 'dashboard'">
+          <SummaryCards />
+          <NeedsAttention @view-all="showView('orders')" />
+        </template>
+        <template v-else>
+          <OrderForm ref="orderForm" />
+          <OrderTable />
+        </template>
       </div>
     </main>
   </div>
@@ -150,7 +183,7 @@ function navigate(target: 'top' | 'orders' | 'new-order'): void {
 }
 
 .topbar__eyebrow {
-  margin: 0;
+  margin: 0 0 0.25rem;
   font-size: 0.6875rem;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -160,6 +193,7 @@ function navigate(target: 'top' | 'orders' | 'new-order'): void {
 
 .topbar__title {
   margin: 0;
+  border-radius: 4px;
   font-size: 1.5rem;
   font-weight: 800;
 }

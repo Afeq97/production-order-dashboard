@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App.vue';
 import type { Order, OrderPage } from '../src/domain/order';
 import { SESSION_KEY } from '../src/stores/auth';
-import { signIn } from './session';
+import { clearView, openView, signIn } from './session';
 
 const order: Order = {
   id: 1,
@@ -52,7 +52,10 @@ function stubApi() {
 }
 
 enableAutoUnmount(afterEach);
-afterEach(() => sessionStorage.clear());
+afterEach(() => {
+  sessionStorage.clear();
+  clearView();
+});
 const mountApp = () =>
   mount(App, { global: { plugins: [createPinia()] }, attachTo: document.body });
 
@@ -78,6 +81,7 @@ describe('authentication', () => {
 
   it('logs in, then sends the token with every orders request', async () => {
     const fetchMock = stubApi();
+    openView('orders');
     const wrapper = mountApp();
 
     await logIn(wrapper, 'demo', 'demo-password');
@@ -128,6 +132,7 @@ describe('authentication', () => {
   it('logs out from the header and forgets the loaded orders', async () => {
     stubApi();
     signIn();
+    openView('orders');
     const wrapper = mountApp();
     await flushPromises();
     expect(wrapper.find('tbody').text()).toContain('Gearbox G-90');

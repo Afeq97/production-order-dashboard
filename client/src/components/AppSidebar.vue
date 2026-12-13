@@ -1,23 +1,21 @@
 <script setup lang="ts">
 import { ref, useTemplateRef } from 'vue';
 import AppBrand from './AppBrand.vue';
+import type { View } from '../views';
 import AppIcon, { type IconName } from './AppIcon.vue';
 
-const emit = defineEmits<{ navigate: [target: 'top' | 'orders' | 'new-order'] }>();
+defineProps<{ current: View }>();
+const emit = defineEmits<{ select: [view: View] }>();
 
 interface NavItem {
   label: string;
   icon: IconName;
-  href: string;
-  target: 'top' | 'orders' | 'new-order';
+  view: View;
 }
 
-// Only places that exist: the dashboard is the app's one page, and the other
-// two items jump to its sections.
 const items: NavItem[] = [
-  { label: 'Dashboard', icon: 'dashboard', href: '#main', target: 'top' },
-  { label: 'Orders', icon: 'orders', href: '#orders-heading', target: 'orders' },
-  { label: 'New order', icon: 'new-order', href: '#new-order-heading', target: 'new-order' },
+  { label: 'Dashboard', icon: 'dashboard', view: 'dashboard' },
+  { label: 'Orders', icon: 'orders', view: 'orders' },
 ];
 
 /** Small screens only: whether the collapsed menu is showing. */
@@ -26,7 +24,7 @@ const menuButton = useTemplateRef<HTMLButtonElement>('menuButton');
 
 function go(item: NavItem): void {
   menuOpen.value = false;
-  emit('navigate', item.target);
+  emit('select', item.view);
 }
 
 function closeMenu(): void {
@@ -56,11 +54,11 @@ function closeMenu(): void {
 
     <nav id="sidebar-nav" class="sidebar__nav" :class="{ 'is-open': menuOpen }" aria-label="Main">
       <ul>
-        <li v-for="item in items" :key="item.target">
+        <li v-for="item in items" :key="item.view">
           <a
-            :href="item.href"
+            :href="`#${item.view}`"
             class="sidebar__link"
-            :aria-current="item.target === 'top' ? 'page' : undefined"
+            :aria-current="item.view === current ? 'page' : undefined"
             @click.prevent="go(item)"
           >
             <AppIcon :name="item.icon" />

@@ -37,7 +37,7 @@ The domain is kept small on purpose. The effort goes into what makes it easy to 
   - labelled fields, with errors linked to them and marked `aria-invalid`;
   - `aria-live` announcements and a visible focus outline;
   - everything works from the keyboard, and every button has a descriptive accessible name.
-- **Layout:** a sidebar menu, a header with a "New order" button and the signed-in user, and summary cards for total, pending, in-progress and overdue orders. The summary uses the existing list API: per-status totals, and the overdue count from each open status sorted by due date.
+- **Two tabs, one page:** a sidebar switches between **Dashboard** (summary cards for total, pending, in-progress and overdue orders, plus a "Needs attention" list of the five open orders with the highest priority score) and **Orders** (the new-order form and the full table). The tab is kept in the URL (`#dashboard`, `#orders`), so Back and refresh work without a router. The header has a "New order" button and the signed-in user. The summary uses the existing list API: per-status totals, and the overdue count from each open status sorted by due date.
 - **Responsive:** below 900px the sidebar becomes a top bar with a menu button; below 640px each table row becomes a labelled card.
 - **Operations:** request logging, health check, clean shutdown, security headers (helmet in the API, the same basics in nginx), Docker images for the API (Node) and the client (nginx), and CI on every push and pull request.
 
@@ -180,8 +180,9 @@ server/src/
   middleware/  requestLogger · notFound · errorHandler
   lib/         validation helper, date helpers
 client/src/
+  views.ts             the two tabs and their URL hashes
   api/ (http, authApi, ordersApi)     stores/ (auth, orders)     domain/ (types, workflow, form rules)
-  components/          AppSidebar · SummaryCards · LoginForm · OrderTable · OrderForm · StatusBadge · PriorityBadge
+  components/          AppSidebar · SummaryCards · NeedsAttention · LoginForm · OrderTable · OrderForm · StatusBadge · PriorityBadge
 ```
 
 ## Authentication
